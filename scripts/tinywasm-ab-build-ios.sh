@@ -16,6 +16,8 @@
 #   apps/build/DerivedData-tw-<name>-tvos (it links the other runtimes'
 #   tvOS libraries, so build those first); or watchos: the watch app with the
 #   variant in its arm64_32 slice, into apps/build/DerivedData-tw-<name>-watchos.
+#   TW_AB_DISPATCH=match  build tinywasm's default match-loop dispatch
+#   (stable Rust's) instead of `nightly-tail-calls`.
 #   TW_AB_CPU="-C target-cpu=apple-a12"  codegen flags (default: the
 #   platform's from scripts/cpu-flags.sh), e.g.
 #   "-C target-cpu=apple-a10 -Z tune-cpu=apple-a14".
@@ -60,6 +62,7 @@ case "${PLATFORM}" in
         BUILD_STD=(-Z build-std=std,panic_abort); CPU="${TW_AB_CPU:-${RUST_CPU_WATCH32}}" ;;
   *) echo "PLATFORM must be ios, tvos or watchos" >&2; exit 1 ;;
 esac
+if [ "${TW_AB_DISPATCH:-tail}" = match ]; then FEATS="${FEATS/--features nightly-dispatch/}"; fi
 NIGHTLY_TC="$(grep -m1 '^NIGHTLY_TC=' scripts/build-lib.sh | cut -d'"' -f2)"
 export PATH="${HOME}/.rustup/toolchains/${NIGHTLY_TC}-aarch64-apple-darwin/bin:${PATH}"
 export RUSTFLAGS="${CPU} --cfg=pulley_tail_calls"
@@ -72,6 +75,7 @@ mkdir -p target/tw-exp
 had_default=0
 if [ -f "${LIB}" ]; then cp "${LIB}" "${SAVED}"; had_default=1; fi
 restore() {
+  set +e  # restore everything even if one step fails (a full disk, say)
   git checkout -q -- Cargo.lock
   if [ "${had_default}" = 1 ]; then mv "${SAVED}" "${LIB}"; else rm -f "${LIB}"; fi
   ( cd "${wt}" && git checkout -q -- . )

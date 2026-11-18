@@ -82,6 +82,29 @@ Pick this up cold without re-deriving state:
     `wasm-micro-runtime/product-mini/platforms/darwin/build/`, then
     rebuild the host CLI (rerun-if-changed relinks). Remove the
     `wasm_c_api.c.o` member first (see *WAMR* below) or zwasm crashes.
+- **WAMR tail calls (2026-11-16)** — upstream
+  [wasm-micro-runtime/wasm-micro-runtime#5209](https://github.com/wasm-micro-runtime/wasm-micro-runtime/pull/5209)
+  (fork PR #29 runs the same branch against an untouched copy of upstream
+  main, `base/upstream-main-*`, as a CI control). Branch `tail-calls`, worktree
+  `~/src/wamr-worktrees/tc2`, on upstream main, not on the harness pin. Fast
+  interpreter: tail-call arguments copied cell by cell without a heap buffer,
+  frame kept for a self tail call; AOT: `musttail` when the callee has the
+  caller's prototype (x86-64, x86-32, aarch64, arm).
+  - Measured (fast interpreter, cycles per call against main): tail-call FSM
+    −43 % (A10X), −34 / −31 % (A12 E / P), −37 / −25 % (A14 E / P), −43 % (M4 E);
+    self tail call −50 to −72 %. M33 and ESP32 HTTP guest: same peak memory,
+    wasm stack 596 → 508 B when the guest is built with `-mtail-call`.
+  - `wasm_interp_call_func_bytecode` sits on a register-allocation knife edge:
+    an edit anywhere in it moved other opcodes by ±1–3 % (clang, arm64). The
+    form in the PR keeps 466 of 473 handlers byte-identical; check an edit there by
+    diffing the handlers (disassembly split at `br`, registers normalized), not
+    with a benchmark. An x86-64 clang build lands in a different allocation
+    whatever the spelling (−3 to +3 % under Rosetta).
+  - On the A12's efficiency cores the unchanged interpreter moves by +11 to
+    +21 % cycles on single rows when it is shifted by 28–48 bytes: compare
+    instructions there.
+  - The harness still builds its pin with `patches/wasm-micro-runtime/0001-0012`;
+    the change applies to it (same handlers), but is not in the patch series.
 - **tinywasm contributions**: a three-PR stack, merged upstream on
   2026-09-24 (squash-merged into `next`):
   [explodingcamera/tinywasm#57](https://github.com/explodingcamera/tinywasm/pull/57)
