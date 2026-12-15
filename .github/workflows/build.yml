@@ -82,8 +82,11 @@ jobs:
       - name: Install build deps (cmake, ninja, zig 0.16, wasm-tools)
         run: |
           # wasm-tools: build-workloads.sh assembles the feature benchmarks'
-          # WAT and checks their opcodes survived.
-          brew install cmake ninja zig wasm-tools
+          # WAT and checks their opcodes survived. zwasm and wasmz build
+          # with Zig 0.16 (the `zig` formula has moved on); zig@0.16 is
+          # keg-only.
+          brew install cmake ninja zig@0.16 wasm-tools
+          echo "$(brew --prefix zig@0.16)/bin" >> "$GITHUB_PATH"
 
       - name: Build wasm workloads
         run: ./scripts/build-workloads.sh
