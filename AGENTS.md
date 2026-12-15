@@ -25,8 +25,8 @@ Pick this up cold without re-deriving state:
 - **The app** (`apps/`, 2026-09-25): a leaderboard of the seven engines,
   each an expandable row with the release and short commit it was built
   from and an aggregate score (higher is better; 100 is the typical
-  engine on an iPhone XS), ranked best first and re-sorted after every
-  result; inside, each benchmark's score, or a red −10 for a benchmark
+  engine on an iPhone XS), ranked best first and re-sorted each time
+  every engine has finished a benchmark; inside, each benchmark's score, or a red −10 for a benchmark
   the engine cannot run. The aggregate is the arithmetic mean of those,
   so every missing feature costs. SwiftUI for iOS 17+ / iPadOS,
   watchOS 11+, tvOS 18+ and visionOS 26+ (plus the macOS dev host),

@@ -2,8 +2,9 @@
 // outcome and keeps the engines ranked by score.
 //
 // Launched by hand, the app waits for Run and then goes benchmark by
-// benchmark across every engine, so all engines have run the same
-// benchmarks whenever the leaderboard re-sorts. Launched by the harness
+// benchmark across every engine, and the scores and the leaderboard move
+// only when every engine has finished a benchmark, so they always compare
+// the engines on the same benchmarks. Launched by the harness
 // scripts (scripts/run-device-pass.sh and friends set WORKLOADS, RUNTIMES,
 // BENCH_TARGET_MS, ...; BENCH_AUTORUN=1 works too) it starts on its own,
 // runs every selected case engine by engine, and writes the console lines
@@ -116,7 +117,7 @@ final class BenchmarkSession {
     private(set) var phase: Phase = .idle
     private(set) var outcomes: [ResultKey: Outcome] = [:]
     private(set) var standings: [UInt32: Standing] = [:]
-    /// Engines by score, best first; re-sorted after every result.
+    /// Engines by score, best first; re-sorted when the standings change.
     private(set) var ranking: [EngineInfo] = []
     private(set) var current: ResultKey?
     private(set) var completed = 0
@@ -133,6 +134,8 @@ final class BenchmarkSession {
     #endif
     @ObservationIgnored private var scenePhase = ScenePhase.active
     @ObservationIgnored private var autoran = false
+    /// A hand-started run updates the standings a benchmark at a time.
+    @ObservationIgnored private var standingsPerBenchmark = false
 
     init() {
         let catalog = Catalog.load()
@@ -283,6 +286,7 @@ final class BenchmarkSession {
         startedAt = .now
         finishedAt = nil
         phase = .running
+        standingsPerBenchmark = mode == .interactive
         resetStandings()
         setIdleTimerDisabled(true)
 
@@ -318,8 +322,13 @@ final class BenchmarkSession {
             outcomes[key] = outcome
             completed += 1
             if current == key { current = nil }
-            updateStanding(engineID: key.engine)
-            rerank()
+            if !standingsPerBenchmark {
+                updateStanding(engineID: key.engine)
+                rerank()
+            } else if benchmarkFinished(key.benchmark) {
+                for engine in engines { updateStanding(engineID: engine.id) }
+                rerank()
+            }
         case .paused(let paused):
             if isRunning { phase = paused ? .paused : .running }
         case .done(let cancelled):
@@ -346,6 +355,13 @@ final class BenchmarkSession {
             // The launchers wait for this line and then terminate the app,
             // which does not exit by itself.
             consoleLog("BENCH_DONE")
+        }
+    }
+
+    /// Every engine's row for the benchmark has its outcome.
+    private func benchmarkFinished(_ benchmark: String) -> Bool {
+        !outcomes.contains { key, outcome in
+            key.benchmark == benchmark && (outcome == .pending || outcome == .running)
         }
     }
 
