@@ -304,7 +304,7 @@ mod femtovg_binding {
             signature: *const c_char,
             function: M3RawCall,
         ) -> M3Result;
-        fn m3_GetMemory(runtime: IM3Runtime, size: *mut u32, index: u32) -> *mut u8;
+        fn m3_GetMemorySizeAt(memory: *const c_void) -> usize;
     }
 
     /// Raw-call convention: return slots first, then one 64-bit slot per
@@ -313,13 +313,13 @@ mod femtovg_binding {
         *(sp.add(i) as *const u32) as i32
     }
 
-    unsafe fn memory<'a>(rt: IM3Runtime) -> &'a [u8] {
-        let mut size = 0u32;
-        let base = m3_GetMemory(rt, &mut size, 0);
-        if base.is_null() {
+    /// The caller's memory: a raw call gets its base as `_mem` (v0.9.1
+    /// looks a memory up by module, not by runtime).
+    unsafe fn memory<'a>(mem: *mut c_void) -> &'a [u8] {
+        if mem.is_null() {
             &[]
         } else {
-            std::slice::from_raw_parts(base, size as usize)
+            std::slice::from_raw_parts(mem as *const u8, m3_GetMemorySizeAt(mem))
         }
     }
 
@@ -331,9 +331,9 @@ mod femtovg_binding {
         *(sp as *mut i32) = e2e::host_image_alloc(arg(sp, 1), arg(sp, 2), arg(sp, 3), arg(sp, 4));
         std::ptr::null()
     }
-    unsafe extern "C" fn image_update(rt: IM3Runtime, _c: *mut c_void, sp: *mut u64, _m: *mut c_void) -> *const c_void {
+    unsafe extern "C" fn image_update(_rt: IM3Runtime, _c: *mut c_void, sp: *mut u64, m: *mut c_void) -> *const c_void {
         let a = |i| arg(sp, i);
-        let r = match e2e::guest_span(memory(rt), a(7), a(8).max(0) as usize) {
+        let r = match e2e::guest_span(memory(m), a(7), a(8).max(0) as usize) {
             Some(data) => e2e::host_image_update(a(1), a(2), a(3), a(4), a(5), a(6), data),
             None => -1,
         };
@@ -344,8 +344,8 @@ mod femtovg_binding {
         e2e::host_image_delete(arg(sp, 0));
         std::ptr::null()
     }
-    unsafe extern "C" fn render(rt: IM3Runtime, _c: *mut c_void, sp: *mut u64, _m: *mut c_void) -> *const c_void {
-        let mem = memory(rt);
+    unsafe extern "C" fn render(_rt: IM3Runtime, _c: *mut c_void, sp: *mut u64, m: *mut c_void) -> *const c_void {
+        let mem = memory(m);
         let verts = e2e::guest_span(mem, arg(sp, 0), arg(sp, 1).max(0) as usize * 16);
         let cmds = e2e::guest_span(mem, arg(sp, 2), arg(sp, 3).max(0) as usize * 4);
         if let (Some(v), Some(c)) = (verts, cmds) {
