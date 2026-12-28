@@ -12,7 +12,7 @@
 #      crates/benchmark-core/Cargo.toml.)
 #
 #      Two submodules point at rebeckerspecialties forks:
-#        - wasmtime (pulley-bench-stack-v49: v49.0.0 + the Pulley stack)
+#        - wasmtime (pulley-bench-stack-v52: v52.0.1 + the Pulley stack)
 #        - femtovg (wire-renderer: the E2E's Renderer wire stream; a
 #          path dependency of benchmark-core, so it must be initialized
 #          even though the femtovg-e2e feature is optional)
@@ -24,10 +24,10 @@
 #      — they reset the submodule to its pinned gitlink before applying.
 #
 #   2. Verify rustup toolchains. Pinned:
-#        * nightly-2026-07-05 — every harness build (build-lib.sh,
+#        * nightly-2026-12-14 — every harness build (build-lib.sh,
 #                               build-host-cli.sh): Tier-3 build-std,
 #                               --cfg=pulley_tail_calls, tinywasm's
-#                               nightly-tail-calls
+#                               nightly features
 #        * 1.93.1             — the wasm32 guest builds
 #
 #   3. Verify rustup targets. Adds them if missing.
@@ -43,7 +43,7 @@ git submodule update --init --recursive
 echo
 echo "==> 2. Verify rustup toolchains"
 need_install=()
-for tc in nightly-2026-07-05 1.93.1; do
+for tc in nightly-2026-12-14 1.93.1; do
   if rustup toolchain list 2>/dev/null | grep -q "^${tc}-"; then
     echo "    ${tc} present"
   else
@@ -73,7 +73,7 @@ add_targets() {  # toolchain targets...
     fi
   done
 }
-add_targets nightly-2026-07-05 aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim
+add_targets nightly-2026-12-14 aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim
 add_targets 1.93.1 wasm32-unknown-unknown wasm32-wasip2 wasm32-wasip1
 
 # Tier-3 watchOS targets are added against the pinned nightly via

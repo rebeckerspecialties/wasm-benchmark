@@ -74,19 +74,19 @@ export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 PULLEY_DISPATCH_NIGHTLY="--cfg=pulley_tail_calls"
 PULLEY_DISPATCH_STABLE="--cfg=pulley_assume_llvm_makes_tail_calls"
 
-# Pinned toolchains. wasmtime v49 needs rustc >= 1.96 and tinywasm 0.11
-# needs >= 1.98. Every Rust >= 1.95 ships LLVM 22+, but Xcode 27's libLTO
-# is LLVM 21 and rejects LLVM-22 Rust bitcode in the app link ("Unknown
-# attribute kind (105) (Producer: 'LLVM22.1.8-rust-1.98.0-nightly' Reader:
-# 'LLVM APPLE_1_2100.3.34.2_0')"). Cross-language LTO with Xcode's linker
-# is therefore not possible at these Rust minimums, so the libraries are
-# built as native objects with fat LTO across all Rust crates inside the
-# staticlib (CARGO_PROFILE_RELEASE_LTO below) instead of
-# -C linker-plugin-lto -C embed-bitcode=yes. The nightly is the newest
-# dated 1.98-cycle build (LLVM 22.1.8, same as stable 1.98.0).
-# STABLE_TC is the matching stable for non-dispatch-sensitive tooling.
-STABLE_TC="1.98"
-NIGHTLY_TC="nightly-2026-07-05"
+# Pinned toolchains. tinywasm's `next` needs rustc >= 1.101 (wasmtime
+# v52: >= 1.98). Every Rust >= 1.95 ships LLVM 22+ (this nightly: LLVM
+# 23.1.7), but Xcode 27's libLTO is LLVM 21 and rejects newer Rust
+# bitcode in the app link ("Unknown attribute kind (105) (Producer:
+# 'LLVM22.1.8-rust-1.98.0-nightly' Reader: 'LLVM APPLE_1_2100.3.34.2_0')").
+# Cross-language LTO with Xcode's linker is therefore not possible at
+# these Rust minimums, so the libraries are built as native objects with
+# fat LTO across all Rust crates inside the staticlib
+# (CARGO_PROFILE_RELEASE_LTO above) instead of -C linker-plugin-lto
+# -C embed-bitcode=yes.
+# STABLE_TC is the stable for non-dispatch-sensitive tooling.
+STABLE_TC="1.100"
+NIGHTLY_TC="nightly-2026-12-14"
 FEATURES="--features nightly-dispatch"
 # The femtovg E2E (wgpu on Metal) goes into the iOS and macOS libraries
 # only: watchOS has no Metal, and the tvOS and visionOS apps do not run
