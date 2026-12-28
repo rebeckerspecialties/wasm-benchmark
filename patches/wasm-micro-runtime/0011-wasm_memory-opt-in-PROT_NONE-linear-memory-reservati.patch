@@ -1,7 +1,7 @@
-From 6b6d0164eda31993eb6e562c50caba6a1394b328 Mon Sep 17 00:00:00 2001
+From 3fbf863b5490575c4ca0235861935dbd5a290eec Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 19 May 2026 15:14:09 -0700
-Subject: wasm_memory: opt-in PROT_NONE linear-memory reservation
+Subject: [PATCH 11/13] wasm_memory: opt-in PROT_NONE linear-memory reservation
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -56,7 +56,7 @@ faults. WAMR now beats Pulley by 1.6× on this workload.
  1 file changed, 90 insertions(+)
 
 diff --git a/core/iwasm/common/wasm_memory.c b/core/iwasm/common/wasm_memory.c
-index 3d1f1481..af592aee 100644
+index 00aaf6d4..cb1dc838 100644
 --- a/core/iwasm/common/wasm_memory.c
 +++ b/core/iwasm/common/wasm_memory.c
 @@ -17,6 +17,34 @@
@@ -94,7 +94,7 @@ index 3d1f1481..af592aee 100644
  typedef enum Memory_Mode {
      MEMORY_MODE_UNKNOWN = 0,
      MEMORY_MODE_POOL,
-@@ -1692,6 +1720,23 @@ wasm_enlarge_memory_internal(WASMModuleInstanceCommon *module,
+@@ -1707,6 +1735,23 @@ wasm_enlarge_memory_internal(WASMModuleInstanceCommon *module,
      total_page_count = inc_page_count + cur_page_count;
      total_size_new = num_bytes_per_page * (uint64)total_page_count;
  
@@ -118,7 +118,7 @@ index 3d1f1481..af592aee 100644
      if (inc_page_count <= 0)
          /* No need to enlarge memory */
          return true;
-@@ -2034,8 +2079,27 @@ wasm_deallocate_linear_memory(WASMMemoryInstance *memory_inst)
+@@ -2055,8 +2100,27 @@ wasm_deallocate_linear_memory(WASMMemoryInstance *memory_inst)
      else
  #endif
      {
@@ -146,7 +146,7 @@ index 3d1f1481..af592aee 100644
      }
  #else
      map_size = 8 * (uint64)BH_GB;
-@@ -2063,6 +2127,9 @@ wasm_allocate_linear_memory(uint8 **data, bool is_shared_memory,
+@@ -2084,6 +2148,9 @@ wasm_allocate_linear_memory(uint8 **data, bool is_shared_memory,
                              uint64 *memory_data_size)
  {
      uint64 map_size, page_size;
@@ -156,7 +156,7 @@ index 3d1f1481..af592aee 100644
  
      bh_assert(data);
      bh_assert(memory_data_size);
-@@ -2076,7 +2143,17 @@ wasm_allocate_linear_memory(uint8 **data, bool is_shared_memory,
+@@ -2097,7 +2164,17 @@ wasm_allocate_linear_memory(uint8 **data, bool is_shared_memory,
      else
  #endif
      {
@@ -174,8 +174,8 @@ index 3d1f1481..af592aee 100644
      }
  #else  /* else of OS_ENABLE_HW_BOUND_CHECK */
      /* Totally 8G is mapped, the opcode load/store address range is 0 to 8G:
-@@ -2103,10 +2180,23 @@ wasm_allocate_linear_memory(uint8 **data, bool is_shared_memory,
-                                   *memory_data_size))) {
+@@ -2127,10 +2204,23 @@ wasm_allocate_linear_memory(uint8 **data, bool is_shared_memory,
+                                   (unsigned int)*memory_data_size))) {
              return BHT_ERROR;
          }
 +#else
@@ -198,3 +198,6 @@ index 3d1f1481..af592aee 100644
  #endif
      }
  
+-- 
+2.98.0
+

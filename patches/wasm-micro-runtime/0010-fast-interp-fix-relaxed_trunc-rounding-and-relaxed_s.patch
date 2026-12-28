@@ -1,8 +1,8 @@
-From 97b3b79a6042d0dd56b960c166636eba3fd9d615 Mon Sep 17 00:00:00 2001
+From 889d21dc00ea9f2a842249e6be537ffba282b1df Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Mon, 15 Jun 2026 14:29:37 +0200
-Subject: fast-interp: fix relaxed_trunc rounding and relaxed_swizzle high-bit
- index
+Subject: [PATCH 10/13] fast-interp: fix relaxed_trunc rounding and
+ relaxed_swizzle high-bit index
 
 Two relaxed-SIMD conformance bugs in the fast interpreter, both rooted
 in SIMDe v0.8.2 backend behaviour:
@@ -35,10 +35,10 @@ swizzle index (0x80 -> 0).
  2 files changed, 206 insertions(+), 2 deletions(-)
 
 diff --git a/core/iwasm/interpreter/wasm_interp_fast.c b/core/iwasm/interpreter/wasm_interp_fast.c
-index bbc82e44..e31f430e 100644
+index de842413..4a3e4c7e 100644
 --- a/core/iwasm/interpreter/wasm_interp_fast.c
 +++ b/core/iwasm/interpreter/wasm_interp_fast.c
-@@ -7521,12 +7521,45 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+@@ -7523,12 +7523,45 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
  
                      case SIMD_i8x16_relaxed_swizzle:
                      {
@@ -265,3 +265,6 @@ index d8d315d1..176c5569 100644
 +    wasm_runtime_deinstantiate(inst);
 +    wasm_runtime_unload(module);
 +}
+-- 
+2.98.0
+

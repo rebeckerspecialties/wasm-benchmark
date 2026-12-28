@@ -1,8 +1,8 @@
-From 74d6340561086614e0c8d23352e2869ddda7a15b Mon Sep 17 00:00:00 2001
+From 72873d7d57053d98e2dc811f4d64399f18aa634e Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Thu, 21 May 2026 02:18:10 -0700
-Subject: fast-interp: spec-allowed-set tests for q15mulr overflow and madd
- Inf*0
+Subject: [PATCH 09/13] fast-interp: spec-allowed-set tests for q15mulr
+ overflow and madd Inf*0
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -235,3 +235,6 @@ index 234cb4b7..d8d315d1 100644
 +    wasm_runtime_deinstantiate(inst);
 +    wasm_runtime_unload(module);
 +}
+-- 
+2.98.0
+

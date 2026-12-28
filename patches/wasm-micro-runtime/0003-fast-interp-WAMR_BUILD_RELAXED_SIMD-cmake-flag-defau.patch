@@ -1,7 +1,8 @@
-From b7a51d48b09d0b48ae657633dadf29502f27d3bc Mon Sep 17 00:00:00 2001
+From 7f21a63ef76180e423fe2c81153284792a524b35 Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Mon, 18 May 2026 23:11:40 -0700
-Subject: fast-interp: WAMR_BUILD_RELAXED_SIMD cmake flag (default off)
+Subject: [PATCH 03/13] fast-interp: WAMR_BUILD_RELAXED_SIMD cmake flag
+ (default off)
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -46,10 +47,10 @@ Verified locally on macOS-15 / aarch64:
  1 file changed, 24 insertions(+)
 
 diff --git a/build-scripts/config_common.cmake b/build-scripts/config_common.cmake
-index 612a478f..4b3baa3a 100644
+index 28674b3c..7e03e102 100644
 --- a/build-scripts/config_common.cmake
 +++ b/build-scripts/config_common.cmake
-@@ -236,6 +236,15 @@ if (NOT DEFINED WAMR_BUILD_EXCE_HANDLING)
+@@ -267,6 +267,15 @@ if (NOT DEFINED WAMR_BUILD_EXCE_HANDLING)
    set (WAMR_BUILD_EXCE_HANDLING 0)
  endif ()
  
@@ -65,7 +66,7 @@ index 612a478f..4b3baa3a 100644
  if (NOT DEFINED WAMR_BUILD_GC)
    set (WAMR_BUILD_GC 0)
  endif ()
-@@ -463,6 +472,20 @@ if (WAMR_BUILD_SIMD EQUAL 1)
+@@ -567,6 +576,20 @@ if (WAMR_BUILD_SIMD EQUAL 1)
    endif ()
    add_definitions(-DWASM_ENABLE_SIMD=${SIMD_ENABLED})
  endif ()
@@ -86,7 +87,7 @@ index 612a478f..4b3baa3a 100644
  if (WAMR_BUILD_AOT_STACK_FRAME EQUAL 1)
    add_definitions (-DWASM_ENABLE_AOT_STACK_FRAME=1)
    message ("     AOT stack frame enabled")
-@@ -802,6 +825,7 @@ message (
+@@ -964,6 +987,7 @@ message (
  "       \"Multiple Memories\" via WAMR_BUILD_MULTI_MEMORY: ${WAMR_BUILD_MULTI_MEMORY}\n"
  "       \"Reference Types\" via WAMR_BUILD_REF_TYPES: ${WAMR_BUILD_REF_TYPES}\n"
  "       \"Reference-Typed Strings\" via WAMR_BUILD_STRINGREF: ${WAMR_BUILD_STRINGREF}\n"
@@ -94,3 +95,6 @@ index 612a478f..4b3baa3a 100644
  "       \"Tail Call\" via WAMR_BUILD_TAIL_CALL: ${WAMR_BUILD_TAIL_CALL}\n"
  "       \"Threads\" via WAMR_BUILD_SHARED_MEMORY: ${WAMR_BUILD_SHARED_MEMORY}\n"
  "       \"Typed Function References\" via WAMR_BUILD_GC: ${WAMR_BUILD_GC}\n"
+-- 
+2.98.0
+

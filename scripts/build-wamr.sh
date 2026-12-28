@@ -33,14 +33,15 @@ WHICH="${1:-macos}"
 # Idempotent — re-runs detect already-applied patches via reverse-check.
 # Same pattern as build-wasm3.sh / build-wasmz.sh / build-zwasm.sh.
 #
-# Currently applies (on upstream main b70d708d):
+# Currently applies (on upstream main e2666d71):
 #   0001-0010  relaxed SIMD for fast-interp (fork PR #3, upstream #4950)
 #   0011-0012  opt-in PROT_NONE linear-memory reservation (fork PR #4)
+#   0013       relaxed SIMD brought up to the head of upstream #4950
 # (The legacy exception-handling series, fork PRs #1 and #2, was retired
 # on 2026-09-26: exnref supersedes legacy EH.)
 # Pinned submodule gitlink is the upstream WAMR base; check it out
 # (detached HEAD) before applying the patch series so that:
-#   (a) patches 0001-0012 always forward-apply cleanly. HEAD may have
+#   (a) patches 0001-0013 always forward-apply cleanly. HEAD may have
 #       feat-branch commits whose content overlaps the patch series,
 #       breaking apply_patch_series.sh's reverse-check.
 #   (b) `git reset --hard <pin>` while on a feature branch would move

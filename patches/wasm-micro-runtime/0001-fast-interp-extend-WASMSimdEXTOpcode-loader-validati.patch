@@ -1,8 +1,8 @@
-From 765c4a7ba5fd93f7e6958bd4113ed28a3996f11b Mon Sep 17 00:00:00 2001
+From 3c50347857030e3f811ca480b4937fed3a7567e3 Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Mon, 18 May 2026 23:00:40 -0700
-Subject: fast-interp: extend WASMSimdEXTOpcode + loader validation for
- relaxed-SIMD
+Subject: [PATCH 01/13] fast-interp: extend WASMSimdEXTOpcode + loader
+ validation for relaxed-SIMD
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -79,10 +79,10 @@ References:
  2 files changed, 128 insertions(+), 4 deletions(-)
 
 diff --git a/core/iwasm/interpreter/wasm_loader.c b/core/iwasm/interpreter/wasm_loader.c
-index 0900223b..0aae7109 100644
+index e4255f95..dd29d1e7 100644
 --- a/core/iwasm/interpreter/wasm_loader.c
 +++ b/core/iwasm/interpreter/wasm_loader.c
-@@ -8283,13 +8283,15 @@ wasm_loader_find_block_addr(WASMExecEnv *exec_env, BlockAddr *block_addr_cache,
+@@ -8284,13 +8284,15 @@ wasm_loader_find_block_addr(WASMExecEnv *exec_env, BlockAddr *block_addr_cache,
                  uint32 opcode1;
  
                  read_leb_uint32(p, p_end, opcode1);
@@ -102,7 +102,7 @@ index 0900223b..0aae7109 100644
                      case SIMD_v128_load:
                      case SIMD_v128_load8x8_s:
                      case SIMD_v128_load8x8_u:
-@@ -8359,6 +8361,40 @@ wasm_loader_find_block_addr(WASMExecEnv *exec_env, BlockAddr *block_addr_cache,
+@@ -8360,6 +8362,40 @@ wasm_loader_find_block_addr(WASMExecEnv *exec_env, BlockAddr *block_addr_cache,
                          skip_leb_mem_offset(p, p_end);
                          break;
  
@@ -143,7 +143,7 @@ index 0900223b..0aae7109 100644
                      default:
                          /*
                           * since latest SIMD specific used almost every value
-@@ -16861,6 +16897,62 @@ re_scan:
+@@ -16906,6 +16942,62 @@ re_scan:
                          break;
                      }
  
@@ -249,3 +249,6 @@ index 11473841..c94991ba 100644
  } WASMSimdEXTOpcode;
  
  typedef enum WASMAtomicEXTOpcode {
+-- 
+2.98.0
+

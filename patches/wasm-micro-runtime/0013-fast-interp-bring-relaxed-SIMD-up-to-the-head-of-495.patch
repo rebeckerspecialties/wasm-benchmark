@@ -1,0 +1,405 @@
+From 28776e05dc193a225627c2cb8315f8827724470a Mon Sep 17 00:00:00 2001
+From: Matt Hargett <plaztiksyke@gmail.com>
+Date: Mon, 28 Dec 2026 17:00:43 +0000
+Subject: [PATCH 13/13] fast-interp: bring relaxed SIMD up to the head of #4950
+ (c59fb32e)
+
+The changes on the pull request since the earlier patches: the three
+other relaxed truncations take the saturating ones (SIMDe's relaxed
+f64x2 conversion wraps an out-of-range lane), the running modes that
+cannot run relaxed SIMD are rejected in unsupported_combination.cmake,
+the Wasm 3.0 notes and the unit tests.
+---
+ build-scripts/config_common.cmake             |  33 +----
+ build-scripts/runtime_lib.cmake               |  10 +-
+ build-scripts/unsupported_combination.cmake   |   9 ++
+ core/iwasm/interpreter/wasm_interp_fast.c     |  14 ++-
+ doc/stability_wasm_proposals.md               |   8 +-
+ samples/minimum/CMakePresets.json             |   1 +
+ tests/unit/relaxed-simd/CMakeLists.txt        |  45 +++----
+ tests/unit/relaxed-simd/relaxed_simd_test.cc  | 113 ++++++++++++++++++
+ .../unit/unsupported-features/CMakeLists.txt  |   3 +
+ 9 files changed, 167 insertions(+), 69 deletions(-)
+
+diff --git a/build-scripts/config_common.cmake b/build-scripts/config_common.cmake
+index f6b66e84..e8aa6ce7 100644
+--- a/build-scripts/config_common.cmake
++++ b/build-scripts/config_common.cmake
+@@ -587,34 +587,14 @@ if (WAMR_BUILD_RELAXED_SIMD EQUAL 1)
+     message (FATAL_ERROR
+         "WAMR_BUILD_RELAXED_SIMD=1 requires WAMR_BUILD_SIMD=1")
+   endif ()
+-  # Scope is fast-interp only for now. The shared loader
+-  # `prepare_bytecode` accepts the new opcodes when this flag is
+-  # set, but the AOT / JIT / wamrc compilation paths in
+-  # `core/iwasm/compilation/aot_compiler.c:1494, 2463, 2639, 2799`
+-  # all truncate the SIMD sub-opcode to `uint8` (`opcode =
+-  # (uint8)opcode1`). Sub-opcodes 0x100..0x113 would silently
+-  # alias into `SIMD_v128_load` / `SIMD_v128_load8x8_s` / ...
+-  # causing garbage memarg reads at codegen time. Reject the
+-  # combination at configure time rather than silently
+-  # mis-compile.
+-  if (NOT WAMR_BUILD_FAST_INTERP EQUAL 1)
+-    message (FATAL_ERROR
+-        "WAMR_BUILD_RELAXED_SIMD=1 requires WAMR_BUILD_FAST_INTERP=1 "
+-        "(the relaxed-SIMD dispatch + SIMDe glue lives only in the "
+-        "fast-interp path; classic-interp doesn't ship a SIMD switch)")
+-  endif ()
+-  if (WAMR_BUILD_AOT EQUAL 1 OR WAMR_BUILD_JIT EQUAL 1
+-      OR WAMR_BUILD_WAMR_COMPILER EQUAL 1
+-      OR WAMR_BUILD_FAST_JIT EQUAL 1)
++  # The running modes that cannot run it are rejected in
++  # unsupported_combination.cmake. wamrc does not go through those checks.
++  if (WAMR_BUILD_WAMR_COMPILER EQUAL 1)
+     message (FATAL_ERROR
+         "WAMR_BUILD_RELAXED_SIMD=1 cannot be combined with "
+-        "WAMR_BUILD_AOT / WAMR_BUILD_JIT / WAMR_BUILD_FAST_JIT / "
+-        "WAMR_BUILD_WAMR_COMPILER today — those pipelines truncate "
+-        "the SIMD sub-opcode to uint8 (see aot_compiler.c) and "
+-        "would silently mis-compile relaxed-SIMD opcodes "
+-        "0x100..0x113 as legacy v128_load/store variants. Build "
+-        "fast-interp-only to use relaxed-SIMD until the AOT/JIT "
+-        "pipelines learn the wider sub-opcode range.")
++        "WAMR_BUILD_WAMR_COMPILER: wamrc reads a SIMD sub-opcode as one "
++        "byte and would compile the relaxed-SIMD opcodes as other "
++        "instructions")
+   endif ()
+   add_definitions (-DWASM_ENABLE_RELAXED_SIMD=1)
+   message ("     Relaxed SIMD enabled")
+@@ -1024,5 +1004,4 @@ message (
+ "       \"Custom Annotation Syntax in the Text Format\"\n"
+ "       \"Exception Handling\"\n"
+ "       \"JS String Builtins\"\n"
+-"       \"Relaxed SIMD\"\n"
+ )
+diff --git a/build-scripts/runtime_lib.cmake b/build-scripts/runtime_lib.cmake
+index 24f6dba3..7f508c69 100644
+--- a/build-scripts/runtime_lib.cmake
++++ b/build-scripts/runtime_lib.cmake
+@@ -115,10 +115,10 @@ if (WAMR_BUILD_WASM_SPEC1 EQUAL 1 AND WAMR_BUILD_WASM_SPEC2 EQUAL 1)
+     "Set exactly one of them.")
+ endif ()
+ 
+-# WAMR does not implement Wasm 3.0 completely (Relaxed SIMD, Custom Annotation
+-# Syntax, JS String Builtins and the up-to-date Exception Handling proposal are
+-# missing, and GC, Multi-Memory and Memory64 are incomplete or limited to some
+-# running modes), so the preset is not offered.  Asking for it is a
++# WAMR does not implement Wasm 3.0 completely (Custom Annotation Syntax, JS
++# String Builtins and the up-to-date Exception Handling proposal are missing,
++# and Relaxed SIMD, GC, Multi-Memory and Memory64 are incomplete or limited to
++# some running modes), so the preset is not offered.  Asking for it is a
+ # configuration error: fail the configure step, and let the caller express what
+ # it needs with WAMR_BUILD_WASM_SPEC2 plus the individual feature switches.
+ if (WAMR_BUILD_WASM_SPEC3)
+@@ -126,7 +126,7 @@ if (WAMR_BUILD_WASM_SPEC3)
+   message (FATAL_ERROR
+     "WAMR_BUILD_WASM_SPEC3 is not supported: WAMR does not implement Wasm 3.0 "
+     "completely. Missing or limited Wasm 3.0 proposals:\n"
+-    "  \"Relaxed SIMD\": not implemented\n"
++    "  \"Relaxed SIMD\": fast-interp only\n"
+     "  \"Custom Annotation Syntax in the Text Format\": not implemented\n"
+     "  \"JS String Builtins\": not implemented (WAMR_BUILD_STRINGREF is the "
+     "phase-1 \"Reference-Typed Strings\" proposal, not \"JS String Builtins\")\n"
+diff --git a/build-scripts/unsupported_combination.cmake b/build-scripts/unsupported_combination.cmake
+index d8a7960e..60cddfa2 100644
+--- a/build-scripts/unsupported_combination.cmake
++++ b/build-scripts/unsupported_combination.cmake
+@@ -104,3 +104,12 @@ if(WAMR_BUILD_SIMD EQUAL 1)
+   check_classic_interp_error("Unsupported build configuration: SIMD + CLASSIC_INTERP")
+   check_fast_jit_error("Unsupported build configuration: SIMD + FAST_JIT")
+ endif()
++
++# The AOT and JIT compilers read a SIMD sub-opcode as one byte, so they would
++# take the relaxed-SIMD sub-opcodes (0x100 and up) for other instructions.
++if(WAMR_BUILD_RELAXED_SIMD EQUAL 1)
++  check_aot_mode_error("Unsupported build configuration: RELAXED_SIMD + AOT")
++  check_classic_interp_error("Unsupported build configuration: RELAXED_SIMD + CLASSIC_INTERP")
++  check_fast_jit_error("Unsupported build configuration: RELAXED_SIMD + FAST_JIT")
++  check_llvm_jit_error("Unsupported build configuration: RELAXED_SIMD + JIT")
++endif()
+diff --git a/core/iwasm/interpreter/wasm_interp_fast.c b/core/iwasm/interpreter/wasm_interp_fast.c
+index 4a3e4c7e..f5c14c3e 100644
+--- a/core/iwasm/interpreter/wasm_interp_fast.c
++++ b/core/iwasm/interpreter/wasm_interp_fast.c
+@@ -7564,23 +7564,27 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+                         SIMD_SINGLE_OP(simde_wasm_i32x4_trunc_sat_f32x4);
+                         break;
+                     }
++                    /* The other three take the saturating truncation for the
++                     * same reason: SIMDe's relaxed f64x2 conversion wraps an
++                     * out-of-range lane (-2147483904.0 gives 0x7fffff00),
++                     * which is not one of the results the spec allows. */
++                    /* NOLINTBEGIN(clang-analyzer-core.NullDereference) */
+                     case SIMD_i32x4_relaxed_trunc_f32x4_u:
+                     {
+-                        SIMD_SINGLE_OP(simde_wasm_u32x4_relaxed_trunc_f32x4);
++                        SIMD_SINGLE_OP(simde_wasm_u32x4_trunc_sat_f32x4);
+                         break;
+                     }
+                     case SIMD_i32x4_relaxed_trunc_f64x2_s_zero:
+                     {
+-                        SIMD_SINGLE_OP(
+-                            simde_wasm_i32x4_relaxed_trunc_f64x2_zero);
++                        SIMD_SINGLE_OP(simde_wasm_i32x4_trunc_sat_f64x2_zero);
+                         break;
+                     }
+                     case SIMD_i32x4_relaxed_trunc_f64x2_u_zero:
+                     {
+-                        SIMD_SINGLE_OP(
+-                            simde_wasm_u32x4_relaxed_trunc_f64x2_zero);
++                        SIMD_SINGLE_OP(simde_wasm_u32x4_trunc_sat_f64x2_zero);
+                         break;
+                     }
++                    /* NOLINTEND(clang-analyzer-core.NullDereference) */
+                     case SIMD_f32x4_relaxed_madd:
+                     {
+                         SIMD_TRIPLE_OP(simde_wasm_f32x4_relaxed_madd);
+diff --git a/doc/stability_wasm_proposals.md b/doc/stability_wasm_proposals.md
+index 5897ca92..a7022770 100644
+--- a/doc/stability_wasm_proposals.md
++++ b/doc/stability_wasm_proposals.md
+@@ -40,6 +40,7 @@ The _Spec Version_ column is the version of the [WebAssembly core specification]
+ | Memory64                      | Yes        | 3.0          | `WAMR_BUILD_MEMORY64`            |
+ | Multiple Memories[^4]         | Yes        | 3.0          | `WAMR_BUILD_MULTI_MEMORY`        |
+ | Reference-Typed Strings       | No         | —            | `WAMR_BUILD_STRINGREF`           |
++| Relaxed SIMD[^6]              | Yes        | 3.0          | `WAMR_BUILD_RELAXED_SIMD`        |
+ | Tail Call                     | Yes        | 3.0          | `WAMR_BUILD_TAIL_CALL`           |
+ | Threads[^5]                   | Yes        | —            | `WAMR_BUILD_SHARED_MEMORY`       |
+ | Typed Function References     | Yes        | 3.0          | `WAMR_BUILD_GC`                  |
+@@ -54,16 +55,17 @@ The _Spec Version_ column is the version of the [WebAssembly core specification]
+ 
+ [^5]: `WAMR_BUILD_LIB_PTHREAD` can also be used to enable
+ 
++[^6]: fast interpreter only
++
+ ## Unimplemented Wasm Proposals
+ 
+ | Proposal                                    | >= Phase 4 | Spec Version |
+ | ------------------------------------------- | ---------- | ------------ |
+ | Custom Annotation Syntax in the Text Format | Yes        | 3.0          |
+-| Exception Handling[^6]                      | Yes        | 3.0          |
++| Exception Handling[^7]                      | Yes        | 3.0          |
+ | JS String Builtins                          | Yes        | 3.0          |
+-| Relaxed SIMD                                | Yes        | 3.0          |
+ 
+-[^6]: [up-to-date version](https://github.com/WebAssembly/exception-handling/blob/main/proposals/exception-handling/Exceptions.md)
++[^7]: [up-to-date version](https://github.com/WebAssembly/exception-handling/blob/main/proposals/exception-handling/Exceptions.md)
+ 
+ ## On-by-default WASI Proposals
+ 
+diff --git a/samples/minimum/CMakePresets.json b/samples/minimum/CMakePresets.json
+index b7c8ca8a..ae8c34c1 100644
+--- a/samples/minimum/CMakePresets.json
++++ b/samples/minimum/CMakePresets.json
+@@ -89,6 +89,7 @@
+         "WAMR_BUILD_FAST_INTERP": "1",
+ 
+         "WAMR_BUILD_SIMD": "1",
++        "WAMR_BUILD_RELAXED_SIMD": "1",
+         "WAMR_BUILD_GC": "1",
+         "WAMR_BUILD_STRINGREF": "1",
+         "WAMR_BUILD_OPCODE_COUNTER": "1"
+diff --git a/tests/unit/relaxed-simd/CMakeLists.txt b/tests/unit/relaxed-simd/CMakeLists.txt
+index 7c722b4d..4d51ea62 100644
+--- a/tests/unit/relaxed-simd/CMakeLists.txt
++++ b/tests/unit/relaxed-simd/CMakeLists.txt
+@@ -1,42 +1,29 @@
+ # Copyright (C) 2026 Intel Corporation.  All rights reserved.
+ # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+ 
+-cmake_minimum_required(VERSION 3.14)
++wamr_unit_test_suite_run_modes(relaxed-simd MODES fast-interp)
++if(NOT WAMR_UNIT_TEST_SUITE_ENABLED)
++  return()
++endif()
+ 
+-project (test-relaxed-simd)
++set(WAMR_BUILD_SIMD 1)
++set(WAMR_BUILD_RELAXED_SIMD 1)
++set(WAMR_BUILD_BULK_MEMORY 1)
++set(WAMR_BUILD_REF_TYPES 1)
+ 
+-add_definitions (-DRUN_ON_LINUX)
++include(../unit_common.cmake)
+ 
+-add_definitions (-Dattr_container_malloc=malloc)
+-add_definitions (-Dattr_container_free=free)
++include_directories(${CMAKE_CURRENT_SOURCE_DIR})
++include_directories(${IWASM_DIR}/interpreter)
+ 
+-set (WAMR_BUILD_AOT 0)
+-set (WAMR_BUILD_INTERP 1)
+-set (WAMR_BUILD_FAST_INTERP 1)
+-set (WAMR_BUILD_JIT 0)
+-set (WAMR_BUILD_LIBC_WASI 0)
+-set (WAMR_BUILD_APP_FRAMEWORK 0)
+-set (WAMR_BUILD_SIMD 1)
+-set (WAMR_BUILD_RELAXED_SIMD 1)
+-set (WAMR_BUILD_BULK_MEMORY 1)
+-set (WAMR_BUILD_REF_TYPES 1)
++file(GLOB_RECURSE source_all ${CMAKE_CURRENT_SOURCE_DIR}/*.cc)
+ 
+-include (../unit_common.cmake)
+-
+-include_directories (${CMAKE_CURRENT_SOURCE_DIR})
+-include_directories (${IWASM_DIR}/interpreter)
+-
+-file (GLOB_RECURSE source_all ${CMAKE_CURRENT_SOURCE_DIR}/*.cc)
+-
+-set (UNIT_SOURCE ${source_all})
+-
+-set (unit_test_sources
+-  ${UNIT_SOURCE}
++set(unit_test_sources
++  ${source_all}
+   ${WAMR_RUNTIME_LIB_SOURCE}
+ )
+ 
+-add_executable (relaxed_simd_test ${unit_test_sources})
+-
+-target_link_libraries (relaxed_simd_test gtest_main)
++add_executable(relaxed_simd_test ${unit_test_sources})
++target_link_libraries(relaxed_simd_test gtest_main)
+ 
+ gtest_discover_tests(relaxed_simd_test)
+diff --git a/tests/unit/relaxed-simd/relaxed_simd_test.cc b/tests/unit/relaxed-simd/relaxed_simd_test.cc
+index 176c5569..a7858419 100644
+--- a/tests/unit/relaxed-simd/relaxed_simd_test.cc
++++ b/tests/unit/relaxed-simd/relaxed_simd_test.cc
+@@ -557,6 +557,119 @@ TEST_F(RelaxedSimdTest, relaxed_trunc_f32x4_s_truncates_in_range)
+     wasm_runtime_unload(module);
+ }
+ 
++/*
++ * Regression test for the relaxed truncations on lanes that are NaN or out
++ * of the integer range. The spec allows the saturated result, or for each
++ * such lane INT32_MIN (signed) / UINT32_MAX (unsigned); the f64x2 forms put
++ * zero in lanes 2 and 3.
++ *
++ *   (module
++ *     (func (export "s_zero_lo") (result i64)
++ *       (i64x2.extract_lane 0 (i32x4.relaxed_trunc_f64x2_s_zero
++ *         (v128.const f64x2 -2147483904.0 2147483904.0))))
++ *     (func (export "s_zero_hi") (result i64) ... extract_lane 1 ...)
++ *     (func (export "u_zero_lo") (result i64)
++ *       (i64x2.extract_lane 0 (i32x4.relaxed_trunc_f64x2_u_zero
++ *         (v128.const f64x2 -1.0 4294967296.0))))
++ *     (func (export "u_zero_hi") (result i64) ... extract_lane 1 ...)
++ *     (func (export "f32_u_lo") (result i64)
++ *       (i64x2.extract_lane 0 (i32x4.relaxed_trunc_f32x4_u
++ *         (v128.const f32x4 nan 4294967296.0 -1.0 1.5))))
++ *     (func (export "f32_u_hi") (result i64) ... extract_lane 1 ...))
++ *
++ * SIMDe's relaxed f64x2 conversions wrap: -2147483904.0 gave 0x7fffff00
++ * and 2147483904.0 gave 0x80000100 on every backend, and 4294967296.0 gave
++ * 0 for the unsigned form on NEON. Its unsigned f32x4 conversion gave
++ * 0x80000000 for NaN and 4294967296.0 on x86.
++ */
++static const uint8_t RELAXED_TRUNC_OUT_OF_RANGE_WASM[] = {
++    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60,
++    0x00, 0x01, 0x7e, 0x03, 0x07, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++    0x07, 0x47, 0x06, 0x09, 0x73, 0x5f, 0x7a, 0x65, 0x72, 0x6f, 0x5f, 0x6c,
++    0x6f, 0x00, 0x00, 0x09, 0x73, 0x5f, 0x7a, 0x65, 0x72, 0x6f, 0x5f, 0x68,
++    0x69, 0x00, 0x01, 0x09, 0x75, 0x5f, 0x7a, 0x65, 0x72, 0x6f, 0x5f, 0x6c,
++    0x6f, 0x00, 0x02, 0x09, 0x75, 0x5f, 0x7a, 0x65, 0x72, 0x6f, 0x5f, 0x68,
++    0x69, 0x00, 0x03, 0x08, 0x66, 0x33, 0x32, 0x5f, 0x75, 0x5f, 0x6c, 0x6f,
++    0x00, 0x04, 0x08, 0x66, 0x33, 0x32, 0x5f, 0x75, 0x5f, 0x68, 0x69, 0x00,
++    0x05, 0x0a, 0xa3, 0x01, 0x06, 0x1a, 0x00, 0xfd, 0x0c, 0x00, 0x00, 0x00,
++    0x20, 0x00, 0x00, 0xe0, 0xc1, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0xe0,
++    0x41, 0xfd, 0x83, 0x02, 0xfd, 0x1d, 0x00, 0x0b, 0x1a, 0x00, 0xfd, 0x0c,
++    0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0xe0, 0xc1, 0x00, 0x00, 0x00, 0x20,
++    0x00, 0x00, 0xe0, 0x41, 0xfd, 0x83, 0x02, 0xfd, 0x1d, 0x01, 0x0b, 0x1a,
++    0x00, 0xfd, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0xbf, 0x00,
++    0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x41, 0xfd, 0x84, 0x02, 0xfd, 0x1d,
++    0x00, 0x0b, 0x1a, 0x00, 0xfd, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++    0xf0, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x41, 0xfd, 0x84,
++    0x02, 0xfd, 0x1d, 0x01, 0x0b, 0x1a, 0x00, 0xfd, 0x0c, 0x00, 0x00, 0xc0,
++    0x7f, 0x00, 0x00, 0x80, 0x4f, 0x00, 0x00, 0x80, 0xbf, 0x00, 0x00, 0xc0,
++    0x3f, 0xfd, 0x82, 0x02, 0xfd, 0x1d, 0x00, 0x0b, 0x1a, 0x00, 0xfd, 0x0c,
++    0x00, 0x00, 0xc0, 0x7f, 0x00, 0x00, 0x80, 0x4f, 0x00, 0x00, 0x80, 0xbf,
++    0x00, 0x00, 0xc0, 0x3f, 0xfd, 0x82, 0x02, 0xfd, 0x1d, 0x01, 0x0b
++};
++
++static void
++call_i64_export(wasm_module_inst_t inst, wasm_exec_env_t env, const char *name,
++                uint32_t *lo, uint32_t *hi)
++{
++    wasm_function_inst_t func = wasm_runtime_lookup_function(inst, name);
++    ASSERT_NE(func, nullptr) << "export `" << name << "` not found";
++    uint32_t argv[2] = { 0, 0 };
++    ASSERT_TRUE(wasm_runtime_call_wasm(env, func, 0, argv))
++        << "call_wasm `" << name
++        << "` failed: " << wasm_runtime_get_exception(inst);
++    *lo = argv[0];
++    *hi = argv[1];
++}
++
++TEST_F(RelaxedSimdTest, relaxed_trunc_out_of_range_lanes_are_spec_allowed)
++{
++    char err[128] = { 0 };
++    uint8_t buf[sizeof(RELAXED_TRUNC_OUT_OF_RANGE_WASM)];
++    memcpy(buf, RELAXED_TRUNC_OUT_OF_RANGE_WASM,
++           sizeof(RELAXED_TRUNC_OUT_OF_RANGE_WASM));
++
++    wasm_module_t module = wasm_runtime_load(buf, (uint32_t)sizeof(buf), err,
++                                             (uint32_t)sizeof(err));
++    ASSERT_NE(module, nullptr) << "load failed: " << err;
++    wasm_module_inst_t inst = wasm_runtime_instantiate(
++        module, 32768u, 32768u, err, (uint32_t)sizeof(err));
++    ASSERT_NE(inst, nullptr) << "instantiate failed: " << err;
++    wasm_exec_env_t env = wasm_runtime_create_exec_env(inst, 32768u);
++    ASSERT_NE(env, nullptr);
++
++    uint32_t l0, l1, l2, l3;
++
++    /* -2147483904.0 -> INT32_MIN either way; 2147483904.0 -> INT32_MAX
++     * (saturated) or INT32_MIN */
++    call_i64_export(inst, env, "s_zero_lo", &l0, &l1);
++    call_i64_export(inst, env, "s_zero_hi", &l2, &l3);
++    EXPECT_EQ(l0, 0x80000000u);
++    EXPECT_TRUE(l1 == 0x7fffffffu || l1 == 0x80000000u) << std::hex << l1;
++    EXPECT_EQ(l2, 0u);
++    EXPECT_EQ(l3, 0u);
++
++    /* -1.0 -> 0 (saturated) or UINT32_MAX; 4294967296.0 -> UINT32_MAX */
++    call_i64_export(inst, env, "u_zero_lo", &l0, &l1);
++    call_i64_export(inst, env, "u_zero_hi", &l2, &l3);
++    EXPECT_TRUE(l0 == 0u || l0 == 0xffffffffu) << std::hex << l0;
++    EXPECT_EQ(l1, 0xffffffffu);
++    EXPECT_EQ(l2, 0u);
++    EXPECT_EQ(l3, 0u);
++
++    /* NaN -> 0 or UINT32_MAX; 4294967296.0 -> UINT32_MAX;
++     * -1.0 -> 0 or UINT32_MAX; 1.5 -> 1 */
++    call_i64_export(inst, env, "f32_u_lo", &l0, &l1);
++    call_i64_export(inst, env, "f32_u_hi", &l2, &l3);
++    EXPECT_TRUE(l0 == 0u || l0 == 0xffffffffu) << std::hex << l0;
++    EXPECT_EQ(l1, 0xffffffffu);
++    EXPECT_TRUE(l2 == 0u || l2 == 0xffffffffu) << std::hex << l2;
++    EXPECT_EQ(l3, 1u);
++
++    wasm_runtime_destroy_exec_env(env);
++    wasm_runtime_deinstantiate(inst);
++    wasm_runtime_unload(module);
++}
++
+ /*
+  * Regression test for `i8x16.relaxed_swizzle` zeroing lanes whose
+  * source index byte has the high bit set (>= 0x80), as required by
+diff --git a/tests/unit/unsupported-features/CMakeLists.txt b/tests/unit/unsupported-features/CMakeLists.txt
+index 94c402f4..b89778f1 100644
+--- a/tests/unit/unsupported-features/CMakeLists.txt
++++ b/tests/unit/unsupported-features/CMakeLists.txt
+@@ -78,6 +78,9 @@ set(UNSUPPORTED_FEATURE_TESTS
+   "multi_memory_llvm_jit|Unsupported build configuration: MULTI_MEMORY \\+ AOT|-DWAMR_BUILD_MULTI_MEMORY=1 -DWAMR_BUILD_JIT=1"
+   "multi_module_fast_jit|Unsupported build configuration: MULTI_MODULE \\+ FAST_JIT|-DWAMR_BUILD_MULTI_MODULE=1 -DWAMR_BUILD_FAST_JIT=1"
+   "multi_module_llvm_jit|Unsupported build configuration: MULTI_MODULE \\+ JIT|-DWAMR_BUILD_MULTI_MODULE=1 -DWAMR_BUILD_JIT=1"
++  "relaxed_simd_aot|Unsupported build configuration: RELAXED_SIMD \\+ AOT|-DWAMR_BUILD_SIMD=1 -DWAMR_BUILD_RELAXED_SIMD=1 -DWAMR_BUILD_AOT=1"
++  "relaxed_simd_llvm_jit|Unsupported build configuration: RELAXED_SIMD \\+ AOT|-DWAMR_BUILD_SIMD=1 -DWAMR_BUILD_RELAXED_SIMD=1 -DWAMR_BUILD_JIT=1"
++  "relaxed_simd_without_simd|WAMR_BUILD_RELAXED_SIMD=1 requires WAMR_BUILD_SIMD=1|-DWAMR_BUILD_SIMD=0 -DWAMR_BUILD_RELAXED_SIMD=1 -DWAMR_BUILD_INTERP=1 -DWAMR_BUILD_FAST_INTERP=1"
+   "simd_classic_interp|Unsupported build configuration: SIMD \\+ CLASSIC_INTERP|-DWAMR_BUILD_SIMD=1 -DWAMR_BUILD_INTERP=1"
+   "spec2_classic_interp|Unsupported build configuration: SIMD \\+ CLASSIC_INTERP|-DWAMR_BUILD_WASM_SPEC2=1 -DWAMR_BUILD_INTERP=1"
+   # The GC/stringref chain: a later link cannot be asked for without its predecessor.
+-- 
+2.98.0
+
