@@ -865,9 +865,16 @@ phase-4 fusion:
   tests: runtime coverage for call_indirectN arg bundling
   config: add LEGACY_EXCEPTIONS to known-features list
 
-Gates on v49: disas 2590/2590, wasmtime-environ table_mutability 16/16
-under two feature sets, wast 1382/1382 (CraneliftNative + Winch) and
-691/691 with CraneliftPulley. Pulley cannot compile legacy EH (`try`:
+Gates on v52.0.1 (2026-12-28): disas 2650/2650 (the expectations the
+carried commits touch re-blessed in one trailing commit),
+wasmtime-environ table_mutability 16/16 (`--features compile,gc` and
+`compile,parallel`); wast not rerun. On v49: disas 2590/2590, wast
+1382/1382 (CraneliftNative + Winch) and 691/691 with CraneliftPulley.
+Running `cargo test --test disas` here needs
+`DYLD_FALLBACK_LIBRARY_PATH=~/.rustup/toolchains/<tc>/lib` (the
+toolchains' rust-objcopy / rust-lld look for `libLLVM.dylib` under
+`lib/rustlib/<host>/lib`, where it is missing), the toolchain's
+`wasm32-wasip1` / `wasm32-wasip2` targets, and ~17 GB of target dir. Pulley cannot compile legacy EH (`try`:
 "Unsupported feature: operator Try"), and the harness engine leaves
 legacy exceptions off, so the legacy-EH row is N/A on Pulley; exnref
 (`try_table`) works. The older branches
