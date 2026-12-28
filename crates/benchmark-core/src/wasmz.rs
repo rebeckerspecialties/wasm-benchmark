@@ -8,10 +8,10 @@
 //! `scripts/build-wasmz.sh` for the build wiring.
 //!
 //! arm64_32-apple-watchos is supported via
-//! `patches/wasmz/0002-arm64_32-apple-watchos-support.patch`. Zig 0.16
+//! `patches/wasmz/0002-arm64_32-apple-watchos-support.patch`. Zig
 //! spells the triple `aarch64-watchos-ilp32`; the legacy `arm64_32`
-//! arch was removed in ziglang/zig PR #20820. The patch flips
-//! `single_threaded = true` for the static lib and adds a
+//! arch was removed in ziglang/zig PR #20820. (Before v0.2.1 the patch
+//! also flipped `single_threaded = true` for the static lib and added a
 //! self-contained `panic`/`logFn` to avoid pulling
 //! `std.Io.Threaded` (which doesn't compile under ILP32 — u64 →
 //! usize narrowing in dirReadDarwin / pwrite).
@@ -66,7 +66,8 @@ impl WasmzVal {
     }
 }
 
-// Zig 0.16's `std.debug.SelfInfo.MachO` references
+// Zig 0.16's `std.debug.SelfInfo.MachO` referenced (the Zig 0.17 builds no
+// longer do; the stub stays harmless)
 // `_dyld_get_image_header_containing_address` for panic-time
 // stack-walks. The symbol exists in iOS dyld but isn't in any public
 // TBD, so the iOS link fails with "Undefined symbols". Provide a

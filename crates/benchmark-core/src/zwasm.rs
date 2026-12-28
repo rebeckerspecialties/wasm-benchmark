@@ -6,14 +6,15 @@
 //! few `zwasm_*` extensions (`zwasm.h`). It also ships three engines
 //! (interpreter, JIT, AOT); `scripts/build-zwasm.sh` builds with
 //! `-Dengine=interp`, and `patches/zwasm/0001` makes that flag actually
-//! compile the JIT out of `libzwasm.a` (upstream v2.7.0 only uses it for
+//! compile the JIT out of `libzwasm.a` (upstream v2.12.2 still only uses it for
 //! the CLI's version string). On top of that, every instance here is
 //! created with `zwasm_instance_new_ex(.., ZWASM_ENGINE_INTERP)` and the
 //! resolved engine is checked, so a JIT-backed instance is an error, not
 //! a silent fast path.
 //!
 //! arm64_32-apple-watchos is supported upstream since zwasm#98
-//! (Zig 0.16 spells the triple `aarch64-watchos-ilp32`).
+//! (Zig spells the triple `aarch64-watchos-ilp32`; `patches/zwasm/0002`
+//! restores the ILP32 static-lib build).
 //!
 //! Note: zwasm's interpreter does not execute SIMD-128 (only its JIT
 //! does), so the SIMD workloads fail at load on this runtime. That is
@@ -141,7 +142,8 @@ mod ffi {
 
 use ffi::*;
 
-// Zig 0.16's `std.debug.SelfInfo.MachO` references
+// Zig 0.16's `std.debug.SelfInfo.MachO` referenced (the Zig 0.17 builds no
+// longer do; the stub stays harmless)
 // `_dyld_get_image_header_containing_address` for panic-time
 // stack-walks. The symbol exists in iOS dyld but isn't in any public
 // TBD, so the iOS link fails with "Undefined symbols". Provide a

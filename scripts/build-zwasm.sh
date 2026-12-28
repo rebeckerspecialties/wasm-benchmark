@@ -4,9 +4,9 @@
 #
 # zwasm v2 ships three engines (interpreter, JIT, AOT). We build with
 # `-Dengine=interp`, and patches/zwasm/0001 makes that flag compile the
-# JIT out of the C API library (upstream v2.7.0 only reads it for the
-# CLI's --version line, so libzwasm.a otherwise carries the JIT and its
-# pthread_jit_write_protect_np / sys_icache_invalidate imports). The
+# JIT out of the C API library (upstream, through v2.12.2, only reads it
+# for the CLI's --version line, so libzwasm.a otherwise carries the JIT
+# and its pthread_jit_write_protect_np / sys_icache_invalidate imports). The
 # adapter additionally forces ZWASM_ENGINE_INTERP per instance and
 # checks the resolved engine. arm64_32-apple-watchos is upstream since
 # zwasm#98 (Zig triple `aarch64-watchos-ilp32`).
@@ -26,7 +26,7 @@ PATCH_DIR="${ROOT}/patches/zwasm"
 WHICH="${1:-macos}"
 
 # Pinned Zig version. zwasm's build.zig.zon declares
-# `minimum_zig_version = "0.16.0"`. We expect the binary on PATH OR
+# `minimum_zig_version = "0.17.1"`. We expect the binary on PATH OR
 # the canonical homebrew install path; override with ZWASM_ZIG to
 # point at a specific binary.
 ZIG="${ZWASM_ZIG:-/opt/homebrew/bin/zig}"
@@ -52,16 +52,18 @@ build_target() {
       -Dtarget="${ZIG_TARGET}" \
       ${EXTRA} )
   mkdir -p "${DIR}"
-  # Zig 0.16's static-lib step is broken on aarch64-watchos-ilp32 — it
-  # generates the .o but doesn't pack it into the .a, leaving an empty
-  # archive (88 bytes, only the SYMDEF). Re-pack from the cache if that
-  # happens. Harmless on targets where the .a is already populated.
+  # Zig's static-lib step (0.16 and 0.17.1) is broken on
+  # aarch64-watchos-ilp32 — it generates the .o but doesn't pack it into
+  # the .a, leaving an empty archive (88 bytes, only the SYMDEF). Re-pack
+  # from the cache if that happens. Harmless on targets where the .a is
+  # already populated. Zig 0.16 named the object libzwasm_zcu.o, 0.17
+  # zwasm_zcu.o.
   local ZIG_A="${ZW}/zig-out/lib/libzwasm.a"
   if [[ $(wc -c < "${ZIG_A}") -lt 1024 ]]; then
     local ZCU_O
-    ZCU_O=$(find "${ZW}/.zig-cache/o" -name "libzwasm_zcu.o" -print -quit)
+    ZCU_O=$(find "${ZW}/.zig-cache/o" \( -name "zwasm_zcu.o" -o -name "libzwasm_zcu.o" \) -print -quit)
     if [[ -z "${ZCU_O}" ]]; then
-      echo "zwasm: empty .a but no libzwasm_zcu.o in cache" >&2
+      echo "zwasm: empty .a but no zwasm_zcu.o in cache" >&2
       exit 1
     fi
     /usr/bin/ar rcs "${ZIG_A}" "${ZCU_O}"
@@ -74,19 +76,18 @@ build_target() {
 # shellcheck source=cpu-flags.sh
 source "${ROOT}/scripts/cpu-flags.sh"
 
-# Apple-target triples for Zig 0.16. Zig accepts native-style `arch-os`;
+# Apple-target triples for Zig 0.17. Zig accepts native-style `arch-os`;
 # for the static-lib output we don't need to pass an SDK explicitly
 # (Zig vendors its own libSystem TBD stubs for the apple targets).
 build_macos()       { build_target "build"                            aarch64-macos; }
 build_ios()         { build_target "build-aarch64-apple-ios"          aarch64-ios "-Dcpu=${ZIG_CPU_IOS}"; }
 build_ios_sim()     { build_target "build-aarch64-apple-ios-sim"      aarch64-ios-simulator; }
-# arm64_32-apple-watchos is ILP32; the Zig 0.16 spelling is
+# arm64_32-apple-watchos is ILP32; the Zig 0.16+ spelling is
 # `aarch64-watchos-ilp32` (the older `arm64_32-` triple was removed in
-# ziglang/zig PR #20820). Built via patches/zwasm/0001 + a
-# single_threaded static-lib mode + ILP32 narrowing fixes in
-# guard.zig / memory.zig / vm.zig / types.zig + self-contained panic
-# overrides in c_api.zig — see the patch header for the full
-# rationale.
+# ziglang/zig PR #20820). Built via patches/zwasm/0002: no
+# engine-owned std.Io.Threaded and std.Io.failing as std.debug's io on
+# 32-bit-pointer targets, plus explicit u64 -> usize narrowing in the
+# interpreter and C API — see the patch header for the full rationale.
 build_watchos()     { build_target "build-arm64_32-apple-watchos"     aarch64-watchos-ilp32 "-Dcpu=${ZIG_CPU_WATCH32}"; }
 build_watchos_sim() { build_target "build-aarch64-apple-watchos-sim"  aarch64-watchos-simulator; }
 build_tvos()        { build_target "build-aarch64-apple-tvos"         aarch64-tvos "-Dcpu=${ZIG_CPU_TVOS}"; }

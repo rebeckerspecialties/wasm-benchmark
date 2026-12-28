@@ -172,12 +172,12 @@ pub fn runtime_token(rt: Runtime) -> &'static str {
 /// never silently dropped. Re-check on every runtime bump.
 pub const KNOWN_CRASHES: &[(Runtime, &str, &str)] = &[
     (Runtime::Wasmz, "sieve",
-     "wasmz v0.1.4 segfaults on this module's v128 ops (the scalar build runs)"),
+     "wasmz v0.2.1 segfaults on this module's v128 ops (the scalar build runs)"),
     (Runtime::Wasmz, "crc32",
-     "wasmz v0.1.4 segfaults on this module's v128 ops (the scalar build runs)"),
+     "wasmz v0.2.1 segfaults on this module's v128 ops (the scalar build runs)"),
     (Runtime::Zwasm, "gc_trees",
-     "zwasm v2.7.0 never reclaims GC structs and grows its GC heap far faster than the \
-      allocation rate (124 MB for 31K 24-byte structs); the process segfaults at ~2.3 GB"),
+     "zwasm v2.12.2 never reclaims GC structs: one call peaks at 1.9 GB on the M4 (v2.7.0 \
+      segfaulted at ~2.3 GB after a few)"),
 ];
 
 pub fn known_crash(rt: Runtime, case_id: &str) -> Option<&'static str> {
@@ -215,18 +215,16 @@ pub const WATCH_EXCLUDED_CASES: &[(&str, &str)] = &[
 /// rows in launches of their own instead (HEAVY_ROWS in
 /// scripts/run-device-pass.sh).
 pub const APP_SKIPS: &[(Runtime, &str, &str)] = &[
-    (Runtime::Zwasm, "xmrsplayer",
-     "zwasm v2.7.0 keeps memory per call; the footprint reached 1.2 GB on an iPhone XS"),
     (Runtime::Zwasm, "tailcall_fsm",
-     "zwasm v2.7.0's return_call is not constant-space (~50 B per call)"),
+     "zwasm v2.12.2's return_call is not constant-space (177 MB after 53 calls on the M4)"),
     (Runtime::Zwasm, "mem64_chase",
-     "zwasm v2.7.0 keeps an instance's 64 MiB memory after the instance is deleted"),
+     "zwasm v2.12.2 keeps an instance's 64 MiB memory after the instance is deleted"),
     (Runtime::Zwasm, "mem64_chase.mem32",
-     "zwasm v2.7.0 keeps an instance's 64 MiB memory after the instance is deleted"),
+     "zwasm v2.12.2 keeps an instance's 64 MiB memory after the instance is deleted"),
     (Runtime::Zwasm, "extconst_init",
-     "zwasm v2.7.0 keeps each instance's memory; this row reached 2.6 GB on the M4"),
+     "zwasm v2.12.2 keeps each instance's memory; this row reached 1.8 GB on the M4"),
     (Runtime::Zwasm, "extconst_init.mvp",
-     "zwasm v2.7.0 keeps each instance's memory; this row reached 2.0 GB on the M4"),
+     "zwasm v2.12.2 keeps each instance's memory; this row reached 2.7 GB on the M4"),
 ];
 
 /// Score reference for a case: nanoseconds per call on the reference
