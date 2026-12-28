@@ -1,4 +1,4 @@
-From 5a409b9ac6541605dc0c3fc1d14d4a3b4ab7f0e2 Mon Sep 17 00:00:00 2001
+From 4e47e3da7d397d1efd87d057b4e4a523e6dc3395 Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:26:01 -0700
 Subject: wasmedge stack fast path for c api host calls
@@ -8,10 +8,10 @@ Subject: wasmedge stack fast path for c api host calls
  1 file changed, 31 insertions(+), 8 deletions(-)
 
 diff --git a/lib/api/wasmedge.cpp b/lib/api/wasmedge.cpp
-index 0bdb5539b..8ffa2c45c 100644
+index a6b9c18e3..ca2f28e74 100644
 --- a/lib/api/wasmedge.cpp
 +++ b/lib/api/wasmedge.cpp
-@@ -489,24 +489,47 @@ public:
+@@ -543,24 +543,47 @@ public:
                     Span<const ValVariant> Args,
                     Span<ValVariant> Rets) override {
      auto &FuncType = DefType.getCompositeType().getFuncType();

@@ -1,4 +1,4 @@
-From b554350c8ed18e3ce9ae3f480d22cfb8005b643f Mon Sep 17 00:00:00 2001
+From 98a757bfbab6f2ceb2ff71d6b3440b11ede0e1c4 Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:29:01 -0700
 Subject: wasmedge silence non mobile guard param warnings
@@ -8,10 +8,10 @@ Subject: wasmedge silence non mobile guard param warnings
  1 file changed, 3 insertions(+)
 
 diff --git a/lib/system/allocator.cpp b/lib/system/allocator.cpp
-index 2d3afe0cf..5a17ace98 100644
+index fb259d398..3410f9daf 100644
 --- a/lib/system/allocator.cpp
 +++ b/lib/system/allocator.cpp
-@@ -162,6 +162,8 @@ Allocator::allocate(uint64_t PageCount, uint64_t ReservedPageCount,
+@@ -176,6 +176,8 @@ Allocator::allocate(uint64_t PageCount, uint64_t ReservedPageCount,
    bool UsedGuardPageBoundsCheck = false;
    uint8_t *Result = nullptr;
    uint64_t ReservedBytes = 0;
@@ -20,7 +20,7 @@ index 2d3afe0cf..5a17ace98 100644
  
    if (AllowGuardPageBoundsCheck) {
  #if WASMEDGE_OS_WINDOWS
-@@ -241,6 +243,7 @@ WASMEDGE_EXPORT uint8_t *Allocator::resize(uint8_t *Pointer,
+@@ -293,6 +295,7 @@ WASMEDGE_EXPORT uint8_t *Allocator::shrink(uint8_t *Pointer,
  WASMEDGE_EXPORT void
  Allocator::release(uint8_t *Pointer, bool GuardPageBoundsCheck,
                     uint64_t GuardedReservationBytes) noexcept {

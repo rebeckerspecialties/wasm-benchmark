@@ -1,8 +1,10 @@
-From 025f1970540671ea05073c20047a66d0c7b07095 Mon Sep 17 00:00:00 2001
+From e208891d571c59aba39f2f16266a9cdaf1986d2c Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:27:39 -0700
 Subject: wasmedge superinstr local get i32 load
 
+Rebased onto 0.19.0: Executor::getMemInstByIdx now takes the module
+instance, so the fused handler passes StackMgr.getModule().
 ---
  include/common/enum_ast.hpp           |  2 ++
  include/executor/executor.h           |  4 +++
@@ -12,7 +14,7 @@ Subject: wasmedge superinstr local get i32 load
  5 files changed, 97 insertions(+), 12 deletions(-)
 
 diff --git a/include/common/enum_ast.hpp b/include/common/enum_ast.hpp
-index 361cfcb84..75d383eef 100644
+index ac24f0d9d..637cba965 100644
 --- a/include/common/enum_ast.hpp
 +++ b/include/common/enum_ast.hpp
 @@ -65,6 +65,7 @@ enum class OpCode : uint32_t {
@@ -32,10 +34,10 @@ index 361cfcb84..75d383eef 100644
    return SpareEnumMap(Array);
  }();
 diff --git a/include/executor/executor.h b/include/executor/executor.h
-index 615443d47..08e1b8e37 100644
+index b5449d76e..e678cba33 100644
 --- a/include/executor/executor.h
 +++ b/include/executor/executor.h
-@@ -599,6 +599,10 @@ private:
+@@ -538,6 +538,10 @@ private:
                                          const AST::Instruction &Instr,
                                          AST::InstrView::iterator &PC) const
        noexcept;
@@ -47,7 +49,7 @@ index 615443d47..08e1b8e37 100644
                               uint32_t StackOffset) const noexcept;
    Expect<void> runLocalSetOp(Runtime::StackManager &StackMgr,
 diff --git a/lib/executor/engine/engine.cpp b/lib/executor/engine/engine.cpp
-index c908e4219..61fe540f8 100644
+index 948d5832d..76852a8b3 100644
 --- a/lib/executor/engine/engine.cpp
 +++ b/lib/executor/engine/engine.cpp
 @@ -22,6 +22,8 @@ uint32_t getInstructionCountUnits(OpCode Code) noexcept {
@@ -69,7 +71,7 @@ index c908e4219..61fe540f8 100644
    default:
      return CostTable[uint16_t(Code)];
    }
-@@ -299,6 +304,8 @@ Expect<void> Executor::execute(Runtime::StackManager &StackMgr,
+@@ -309,6 +314,8 @@ Expect<void> Executor::execute(Runtime::StackManager &StackMgr,
      // Variable Instructions
      case OpCode::Internal__LocalGetI32ConstAdd:
        return runLocalGetI32ConstAddOp(StackMgr, Instr, PC);
@@ -79,7 +81,7 @@ index c908e4219..61fe540f8 100644
        return runLocalGetOp(StackMgr, Instr.getStackOffset());
      case OpCode::Local__set:
 diff --git a/lib/executor/engine/variableInstr.cpp b/lib/executor/engine/variableInstr.cpp
-index 30bd9c53c..3d8092224 100644
+index 8dbbe5d52..927bc0edc 100644
 --- a/lib/executor/engine/variableInstr.cpp
 +++ b/lib/executor/engine/variableInstr.cpp
 @@ -4,6 +4,7 @@
@@ -97,7 +99,7 @@ index 30bd9c53c..3d8092224 100644
 +Expect<void> Executor::runLocalGetI32LoadOp(
 +    Runtime::StackManager &StackMgr, const AST::Instruction &Instr,
 +    AST::InstrView::iterator &PC) const noexcept {
-+  auto *MemInst = getMemInstByIdx(StackMgr, Instr.getInternalArgument1());
++  auto *MemInst = getMemInstByIdx(StackMgr.getModule(), Instr.getInternalArgument1());
 +  assuming(MemInst);
 +
 +  const auto AddrType = MemInst->getMemoryType().getLimit().getAddrType();

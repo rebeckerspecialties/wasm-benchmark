@@ -1,4 +1,4 @@
-From 6f19d0e169b6475e7c2e1fd58001e958e57614d0 Mon Sep 17 00:00:00 2001
+From db3a9eb20e268617d7e7c847d26ad56903d76261 Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:28:51 -0700
 Subject: wasmedge cache local function entry state
@@ -12,17 +12,25 @@ are all numeric (HasRefLocals == false); any function with a ref-typed
 local runs upstream's per-local loop unchanged. The value-stack
 reservation uses getLocalNum() so it is exact on both paths. The
 compiled-function return loop conflict was #4850 comment rewording.
+
+Rebased onto 0.19.0: the interpreter branch of enterFunction is now
+commented "WASM interpreter case" and the ref-local comment was reworded
+upstream; the cached-locals split is unchanged, and
+the patch no longer declares its own Instrs (upstream now reads
+Func.getInstrs() once at the top of enterFunction). The inline return storage
+(a Span) also feeds upstream's new pending-exception path, which only
+indexes it.
 ---
- include/runtime/instance/function.h | 31 +++++++++++++
+ include/runtime/instance/function.h | 31 ++++++++++++++
  include/runtime/stackmgr.h          |  4 ++
- lib/executor/helper.cpp             | 67 +++++++++++++++++++++--------
- 3 files changed, 84 insertions(+), 18 deletions(-)
+ lib/executor/helper.cpp             | 63 +++++++++++++++++++++--------
+ 3 files changed, 81 insertions(+), 17 deletions(-)
 
 diff --git a/include/runtime/instance/function.h b/include/runtime/instance/function.h
-index 930118fa7..5f933eba0 100644
+index a058ef283..ba7c93eb2 100644
 --- a/include/runtime/instance/function.h
 +++ b/include/runtime/instance/function.h
-@@ -110,6 +110,22 @@ public:
+@@ -111,6 +111,22 @@ public:
      return std::get_if<WasmFunction>(&Data)->Locals;
    }
  
@@ -45,7 +53,7 @@ index 930118fa7..5f933eba0 100644
    /// Getter for function local number.
    uint32_t getLocalNum() const noexcept {
      return std::get_if<WasmFunction>(&Data)->LocalNum;
-@@ -221,6 +237,8 @@ private:
+@@ -253,6 +269,8 @@ private:
      const std::vector<std::pair<uint32_t, ValType>> Locals;
      const uint32_t LocalNum;
      const uint32_t MaxValueStackHeight;
@@ -54,7 +62,7 @@ index 930118fa7..5f933eba0 100644
      AST::InstrVec Instrs;
      WasmFunction(Span<const std::pair<uint32_t, ValType>> Locs,
                   AST::InstrView Expr, uint32_t MaxStackHeight) noexcept
-@@ -231,6 +249,19 @@ private:
+@@ -263,6 +281,19 @@ private:
                                  return N + Pair.first;
                                })),
            MaxValueStackHeight(MaxStackHeight) {
@@ -75,10 +83,10 @@ index 930118fa7..5f933eba0 100644
        Instrs.reserve(Expr.size() + 1);
        Instrs.assign(Expr.begin(), Expr.end());
 diff --git a/include/runtime/stackmgr.h b/include/runtime/stackmgr.h
-index 7c8a30c1c..0adf0d962 100644
+index d773b09c4..9765981d9 100644
 --- a/include/runtime/stackmgr.h
 +++ b/include/runtime/stackmgr.h
-@@ -84,6 +84,10 @@ public:
+@@ -86,6 +86,10 @@ public:
      ValueStack.insert(ValueStack.end(), ValVec.begin(), ValVec.end());
    }
  
@@ -90,18 +98,10 @@ index 7c8a30c1c..0adf0d962 100644
      const size_t Required = ValueStack.size() + Additional;
      if (ValueStack.capacity() < Required) {
 diff --git a/lib/executor/helper.cpp b/lib/executor/helper.cpp
-index 9f7903819..4f406c6f1 100644
+index 25e347555..d561f2067 100644
 --- a/lib/executor/helper.cpp
 +++ b/lib/executor/helper.cpp
-@@ -7,6 +7,7 @@
- #include "system/fault.h"
- #include "system/stacktrace.h"
- 
-+#include <array>
- #include <cstdint>
- #include <utility>
- #include <vector>
-@@ -14,6 +15,22 @@
+@@ -28,6 +28,22 @@
  namespace WasmEdge {
  namespace Executor {
  
@@ -123,8 +123,8 @@ index 9f7903819..4f406c6f1 100644
 +
  Executor::SavedThreadLocal::SavedThreadLocal(
      Executor &Ex, Runtime::StackManager &StackMgr,
-     const Runtime::Instance::FunctionInstance &Func) noexcept {
-@@ -101,7 +118,9 @@ Executor::enterFunction(Runtime::StackManager &StackMgr,
+     [[maybe_unused]] const Runtime::Instance::FunctionInstance &Func) noexcept {
+@@ -192,7 +208,9 @@ Expect<AST::InstrView::iterator> Executor::enterFunction(
        Stat->startRecordHost();
      }
  
@@ -135,7 +135,7 @@ index 9f7903819..4f406c6f1 100644
      auto Ret = [&]() {
        Fault::SignalTrapSuspend TrapSuspend;
  
-@@ -161,7 +180,9 @@ Executor::enterFunction(Runtime::StackManager &StackMgr,
+@@ -253,7 +271,9 @@ Expect<AST::InstrView::iterator> Executor::enterFunction(
  
      // Prepare arguments.
      Span<ValVariant> Args = StackMgr.getTopSpan(ArgsN);
@@ -146,7 +146,7 @@ index 9f7903819..4f406c6f1 100644
      SavedThreadLocal Saved(*this, StackMgr, Func);
  
      ErrCode Err;
-@@ -204,8 +225,8 @@ Executor::enterFunction(Runtime::StackManager &StackMgr,
+@@ -323,8 +343,8 @@ Expect<AST::InstrView::iterator> Executor::enterFunction(
      }
  
      // Push returns back to the stack.
@@ -157,12 +157,11 @@ index 9f7903819..4f406c6f1 100644
      }
  
      // As in the host case, step a tail-call continuation forward one
-@@ -214,23 +235,33 @@ Executor::enterFunction(Runtime::StackManager &StackMgr,
+@@ -333,23 +353,32 @@ Expect<AST::InstrView::iterator> Executor::enterFunction(
      return IsTailCall ? Continuation + 1 : Continuation;
    } else {
-     // Native function case: Jump to the start of the function body.
+     // WASM interpreter case: Jump to the start of the function body.
 +    const auto InitialLocals = Func.getDefaultLocals();
-+    const auto Instrs = Func.getInstrs();
  
      StackMgr.reserveAdditionalValues(
          static_cast<size_t>(Func.getLocalNum()) + Func.getMaxValueStackHeight());
@@ -170,8 +169,8 @@ index 9f7903819..4f406c6f1 100644
 -    // Push local variables into the stack.
 -    for (auto &Def : Func.getLocals()) {
 -      if (Def.second.isRefType()) {
--        // Type the null refs with the bottom heap type of their hierarchy so
--        // that ref.test/ref.cast match them against the concrete types.
+-        // Type the null refs with the bottom heap type of their hierarchy,
+-        // which is the type an invocation reports for a null result.
 -        const auto BotTypeCode = toBottomType(Func.getModule(), Def.second);
 -        RefVariant InitVal(ValType(TypeCode::RefNull, BotTypeCode));
 -        for (uint32_t I = 0; I < Def.first; I++) {
@@ -190,8 +189,8 @@ index 9f7903819..4f406c6f1 100644
 +      // Push local variables into the stack.
 +      for (auto &Def : Func.getLocals()) {
 +        if (Def.second.isRefType()) {
-+          // Type the null refs with the bottom heap type of their hierarchy so
-+          // that ref.test/ref.cast match them against the concrete types.
++          // Type the null refs with the bottom heap type of their hierarchy,
++          // which is the type an invocation reports for a null result.
 +          const auto BotTypeCode = toBottomType(Func.getModule(), Def.second);
 +          RefVariant InitVal(ValType(TypeCode::RefNull, BotTypeCode));
 +          for (uint32_t I = 0; I < Def.first; I++) {
@@ -204,12 +203,3 @@ index 9f7903819..4f406c6f1 100644
          }
        }
      }
-@@ -247,7 +278,7 @@ Executor::enterFunction(Runtime::StackManager &StackMgr,
- 
-     // For native function case, the continuation will be the start of the
-     // function body.
--    return Func.getInstrs().begin();
-+    return Instrs.begin();
-   }
- }
- 

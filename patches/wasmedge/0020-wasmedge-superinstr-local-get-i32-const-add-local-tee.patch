@@ -1,4 +1,4 @@
-From 272eb2b1fef0f29d411d42c8102ef8129e0493e7 Mon Sep 17 00:00:00 2001
+From 8c9b6907ed570370959fe89911346beb9e1b7c32 Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:27:39 -0700
 Subject: wasmedge superinstr local get i32 const add local tee
@@ -12,7 +12,7 @@ Subject: wasmedge superinstr local get i32 const add local tee
  5 files changed, 52 insertions(+)
 
 diff --git a/include/common/enum_ast.hpp b/include/common/enum_ast.hpp
-index d177e50c8..d1e1c93f9 100644
+index d7f629d74..3f433d17f 100644
 --- a/include/common/enum_ast.hpp
 +++ b/include/common/enum_ast.hpp
 @@ -65,6 +65,7 @@ enum class OpCode : uint32_t {
@@ -33,10 +33,10 @@ index d177e50c8..d1e1c93f9 100644
      {OpCode::Internal__LocalGetI32LoadLocalTee,
       "internal.local.get.i32.load.local.tee"},
 diff --git a/include/executor/executor.h b/include/executor/executor.h
-index bd9b3a5f8..390ec0cf3 100644
+index e9dc5269f..3877da0a5 100644
 --- a/include/executor/executor.h
 +++ b/include/executor/executor.h
-@@ -603,6 +603,9 @@ private:
+@@ -542,6 +542,9 @@ private:
                                      const AST::Instruction &Instr,
                                      AST::InstrView::iterator &PC) const
        noexcept;
@@ -47,7 +47,7 @@ index bd9b3a5f8..390ec0cf3 100644
        Runtime::StackManager &StackMgr, const AST::Instruction &Instr,
        AST::InstrView::iterator &PC) const noexcept;
 diff --git a/lib/executor/engine/engine.cpp b/lib/executor/engine/engine.cpp
-index 105963274..c017fcc2e 100644
+index 43de52216..4d8bc5f82 100644
 --- a/lib/executor/engine/engine.cpp
 +++ b/lib/executor/engine/engine.cpp
 @@ -22,6 +22,8 @@ uint32_t getInstructionCountUnits(OpCode Code) noexcept {
@@ -71,7 +71,7 @@ index 105963274..c017fcc2e 100644
    case OpCode::Internal__LocalGetI32Load:
      return CostTable[uint16_t(OpCode::Local__get)] +
             CostTable[uint16_t(OpCode::I32__load)];
-@@ -316,6 +323,8 @@ Expect<void> Executor::execute(Runtime::StackManager &StackMgr,
+@@ -326,6 +333,8 @@ Expect<void> Executor::execute(Runtime::StackManager &StackMgr,
      // Variable Instructions
      case OpCode::Internal__LocalGetI32ConstAdd:
        return runLocalGetI32ConstAddOp(StackMgr, Instr, PC);
@@ -81,7 +81,7 @@ index 105963274..c017fcc2e 100644
        return runLocalGetI32LoadOp(StackMgr, Instr, PC);
      case OpCode::Internal__LocalGetI32LoadLocalTee:
 diff --git a/lib/executor/engine/variableInstr.cpp b/lib/executor/engine/variableInstr.cpp
-index da44a8cb9..7ad2d2a67 100644
+index 9242ac629..ba3cee604 100644
 --- a/lib/executor/engine/variableInstr.cpp
 +++ b/lib/executor/engine/variableInstr.cpp
 @@ -35,6 +35,21 @@ Expect<void> Executor::runLocalGetI32ConstAddOp(

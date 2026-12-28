@@ -1,4 +1,4 @@
-From daae50ac3b1322bdd1bb9ac7ca7b9926f0d4d29e Mon Sep 17 00:00:00 2001
+From 044907f4a23ac221b6abd51ab2b4382cc55a6488 Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:27:06 -0700
 Subject: wasmedge apple mobile guarded memory diagnostics
@@ -9,7 +9,7 @@ Subject: wasmedge apple mobile guarded memory diagnostics
  2 files changed, 27 insertions(+)
 
 diff --git a/include/runtime/instance/memory.h b/include/runtime/instance/memory.h
-index 9626205d6..62c8b4819 100644
+index 382bd3596..7bb01bea4 100644
 --- a/include/runtime/instance/memory.h
 +++ b/include/runtime/instance/memory.h
 @@ -23,6 +23,7 @@
@@ -20,7 +20,7 @@ index 9626205d6..62c8b4819 100644
  #include <cstdint>
  #include <cstring>
  #include <fstream>
-@@ -90,6 +91,18 @@ public:
+@@ -91,6 +92,18 @@ public:
          MemType.getLimit().getMin(), ReservationPageCount,
          MemType.getLimit().is32(), RequestedGuardPageBytes,
          &GuardPageBoundsCheck, &GuardedReservationBytes);
@@ -38,9 +38,9 @@ index 9626205d6..62c8b4819 100644
 +#endif
      if (DataPtr == nullptr) {
        spdlog::error("Memory Instance: Unable to find usable memory address."sv);
-       MemType.getLimit().setMin(0U);
+       setLivePageCount(0U);
 diff --git a/lib/system/allocator.cpp b/lib/system/allocator.cpp
-index 47ff17194..2d3afe0cf 100644
+index 6df492bf7..fb259d398 100644
 --- a/lib/system/allocator.cpp
 +++ b/lib/system/allocator.cpp
 @@ -8,6 +8,7 @@
@@ -51,7 +51,7 @@ index 47ff17194..2d3afe0cf 100644
  #include <cstdlib>
  #include <cstring>
  #include <limits>
-@@ -185,6 +186,19 @@ Allocator::allocate(uint64_t PageCount, uint64_t ReservedPageCount,
+@@ -199,6 +200,19 @@ Allocator::allocate(uint64_t PageCount, uint64_t ReservedPageCount,
      Result = allocateFallback(PageCount);
      UsedGuardPageBoundsCheck = false;
    }

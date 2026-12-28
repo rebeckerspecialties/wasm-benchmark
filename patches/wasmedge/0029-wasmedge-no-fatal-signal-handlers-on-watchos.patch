@@ -1,4 +1,4 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From bf919a80aa10ddf9896ed57225f9a60f01f721ad Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Sat, 26 Sep 2026 00:00:00 -0700
 Subject: wasmedge no fatal signal handlers on watchos
@@ -10,10 +10,11 @@ them: the first WasmEdge call trapped in libsystem_c. The Apple-mobile
 interpreter checks bounds and division explicitly, so on watchOS the
 handlers become no-ops.
 ---
- lib/system/fault.cpp |   18 ++++++++++++++++--
+ lib/system/fault.cpp | 18 ++++++++++++++++--
  1 file changed, 16 insertions(+), 2 deletions(-)
 
 diff --git a/lib/system/fault.cpp b/lib/system/fault.cpp
+index 43e7dd1be..60235d02c 100644
 --- a/lib/system/fault.cpp
 +++ b/lib/system/fault.cpp
 @@ -19,6 +19,10 @@
@@ -27,7 +28,7 @@ diff --git a/lib/system/fault.cpp b/lib/system/fault.cpp
  namespace WasmEdge {
  
  namespace {
-@@ -29,13 +33,23 @@
+@@ -29,13 +33,23 @@ thread_local uint32_t trapSuspendDepth = 0;
  
  void disableHandler() noexcept;
  
