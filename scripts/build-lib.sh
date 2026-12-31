@@ -91,6 +91,12 @@ PULLEY_DISPATCH_STABLE="--cfg=pulley_assume_llvm_makes_tail_calls"
 STABLE_TC="1.100"
 NIGHTLY_TC="nightly-2026-12-14"
 FEATURES="--features nightly-dispatch"
+# tinywasm's build script probes the compiler for the features behind its
+# tail-call dispatch. With build-std the probe finds no `core` for the target
+# and tinywasm silently falls back to its match loop, so these targets set
+# what the probe would have (the ABI is the one its build.rs picks).
+TINYWASM_NIGHTLY='--cfg tw_tail_calls --cfg tw_abort_immediate --cfg tw_core_float_math --cfg tw_tail_abi="rust-preserve-none"'
+TINYWASM_NIGHTLY_32="${TINYWASM_NIGHTLY/rust-preserve-none/C-unwind}"
 # The femtovg E2E (wgpu on Metal) goes into the iOS and macOS libraries
 # only: watchOS has no Metal, and the tvOS and visionOS apps do not run
 # the E2E.
@@ -107,6 +113,12 @@ prepend_toolchain_path() {
     return 2
   fi
   export PATH="${bin}:${PATH}"
+}
+
+# Fails if the library built for a target does not have tinywasm's tail-call handlers.
+require_tail_calls() {
+  grep -aq dispatch_become "target/$1/release/libbenchmark_core.a" \
+    || { echo "ERROR: tinywasm was built without tail calls for $1" >&2; return 1; }
 }
 
 build_macos() {
@@ -132,30 +144,33 @@ build_ios() {
 build_watchos_sim() {
   echo "==> watchOS simulator (aarch64-apple-watchos-sim) [nightly ${NIGHTLY_TC}, +pulley_tail_calls]"
   ( prepend_toolchain_path "${NIGHTLY_TC}"
-    export RUSTFLAGS="${RUST_CPU_DEFAULT} ${PULLEY_DISPATCH_NIGHTLY}"
+    export RUSTFLAGS="${RUST_CPU_DEFAULT} ${PULLEY_DISPATCH_NIGHTLY} ${TINYWASM_NIGHTLY}"
     cargo build --release -p benchmark-core --lib ${FEATURES} \
       -Z build-std=std,panic_abort \
-      --target aarch64-apple-watchos-sim
+      --target aarch64-apple-watchos-sim \
+      && require_tail_calls aarch64-apple-watchos-sim
   )
 }
 
 build_watchos() {
   echo "==> watchOS device (arm64_32-apple-watchos) [nightly ${NIGHTLY_TC}, +pulley_tail_calls]"
   ( prepend_toolchain_path "${NIGHTLY_TC}"
-    export RUSTFLAGS="${RUST_CPU_WATCH32} ${PULLEY_DISPATCH_NIGHTLY}"
+    export RUSTFLAGS="${RUST_CPU_WATCH32} ${PULLEY_DISPATCH_NIGHTLY} ${TINYWASM_NIGHTLY_32}"
     cargo build --release -p benchmark-core --lib ${FEATURES} \
       -Z build-std=std,panic_abort \
-      --target arm64_32-apple-watchos
+      --target arm64_32-apple-watchos \
+      && require_tail_calls arm64_32-apple-watchos
   )
 }
 
 build_watchos_arm64() {
   echo "==> watchOS device, arm64 (aarch64-apple-watchos) [nightly ${NIGHTLY_TC}, +pulley_tail_calls]"
   ( prepend_toolchain_path "${NIGHTLY_TC}"
-    export RUSTFLAGS="${RUST_CPU_WATCH64} ${PULLEY_DISPATCH_NIGHTLY}"
+    export RUSTFLAGS="${RUST_CPU_WATCH64} ${PULLEY_DISPATCH_NIGHTLY} ${TINYWASM_NIGHTLY}"
     cargo build --release -p benchmark-core --lib ${FEATURES} \
       -Z build-std=std,panic_abort \
-      --target aarch64-apple-watchos
+      --target aarch64-apple-watchos \
+      && require_tail_calls aarch64-apple-watchos
   )
 }
 
@@ -170,40 +185,44 @@ build_ios_sim() {
 build_tvos() {
   echo "==> tvOS device (aarch64-apple-tvos) [nightly ${NIGHTLY_TC}, +pulley_tail_calls]"
   ( prepend_toolchain_path "${NIGHTLY_TC}"
-    export RUSTFLAGS="${RUST_CPU_TVOS} ${PULLEY_DISPATCH_NIGHTLY}"
+    export RUSTFLAGS="${RUST_CPU_TVOS} ${PULLEY_DISPATCH_NIGHTLY} ${TINYWASM_NIGHTLY}"
     cargo build --release -p benchmark-core --lib ${FEATURES} \
       -Z build-std=std,panic_abort \
-      --target aarch64-apple-tvos
+      --target aarch64-apple-tvos \
+      && require_tail_calls aarch64-apple-tvos
   )
 }
 
 build_tvos_sim() {
   echo "==> tvOS simulator (aarch64-apple-tvos-sim) [nightly ${NIGHTLY_TC}, +pulley_tail_calls]"
   ( prepend_toolchain_path "${NIGHTLY_TC}"
-    export RUSTFLAGS="${RUST_CPU_TVOS} ${PULLEY_DISPATCH_NIGHTLY}"
+    export RUSTFLAGS="${RUST_CPU_TVOS} ${PULLEY_DISPATCH_NIGHTLY} ${TINYWASM_NIGHTLY}"
     cargo build --release -p benchmark-core --lib ${FEATURES} \
       -Z build-std=std,panic_abort \
-      --target aarch64-apple-tvos-sim
+      --target aarch64-apple-tvos-sim \
+      && require_tail_calls aarch64-apple-tvos-sim
   )
 }
 
 build_visionos() {
   echo "==> visionOS device (aarch64-apple-visionos) [nightly ${NIGHTLY_TC}, +pulley_tail_calls]"
   ( prepend_toolchain_path "${NIGHTLY_TC}"
-    export RUSTFLAGS="${RUST_CPU_DEFAULT} ${PULLEY_DISPATCH_NIGHTLY}"
+    export RUSTFLAGS="${RUST_CPU_DEFAULT} ${PULLEY_DISPATCH_NIGHTLY} ${TINYWASM_NIGHTLY}"
     cargo build --release -p benchmark-core --lib ${FEATURES} \
       -Z build-std=std,panic_abort \
-      --target aarch64-apple-visionos
+      --target aarch64-apple-visionos \
+      && require_tail_calls aarch64-apple-visionos
   )
 }
 
 build_visionos_sim() {
   echo "==> visionOS simulator (aarch64-apple-visionos-sim) [nightly ${NIGHTLY_TC}, +pulley_tail_calls]"
   ( prepend_toolchain_path "${NIGHTLY_TC}"
-    export RUSTFLAGS="${RUST_CPU_DEFAULT} ${PULLEY_DISPATCH_NIGHTLY}"
+    export RUSTFLAGS="${RUST_CPU_DEFAULT} ${PULLEY_DISPATCH_NIGHTLY} ${TINYWASM_NIGHTLY}"
     cargo build --release -p benchmark-core --lib ${FEATURES} \
       -Z build-std=std,panic_abort \
-      --target aarch64-apple-visionos-sim
+      --target aarch64-apple-visionos-sim \
+      && require_tail_calls aarch64-apple-visionos-sim
   )
 }
 

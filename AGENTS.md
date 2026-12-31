@@ -42,7 +42,7 @@ Pick this up cold without re-deriving state:
 
   | runtime | pin | carried patches |
   |---|---|---|
-  | Pulley | wasmtime v52.0.1 + 9 commits, fork branch `pulley-bench-stack-v52` | fork commits (no patch files) |
+  | Pulley | wasmtime v52.0.1 + 9 commits, fork branch `pulley-bench-stack-v52` | fork commits, `patches/wasmtime/0001` |
   | WAMR | upstream `main` `e2666d71` (2026-12-21) | `patches/wasm-micro-runtime/0001-0013` |
   | wasm3 | v0.9.1-beta.1 `ac3c1dd` | none (built with `-Dd_m3GuardedMemory=0`) |
   | WasmEdge | 0.19.0 `a539f34e` | `patches/wasmedge/` (26) |
@@ -397,6 +397,12 @@ decision in the project. Don't change it without re-measuring across
 all three E-core platforms. tinywasm's `nightly-tail-calls` (its own
 `become` loop) is enabled with it through the `nightly-dispatch` cargo
 feature.
+
+tinywasm's `build.rs` probes the compiler for those features. Under
+`-Z build-std` the target has no prebuilt `core`, every probe fails and
+tinywasm silently falls back to its match loop, so `build-lib.sh` passes
+the probe's cfgs itself and checks the library for the `dispatch_become`
+handlers.
 
 ## Repo layout
 
