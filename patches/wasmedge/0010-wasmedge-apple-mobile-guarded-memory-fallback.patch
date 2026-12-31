@@ -1,34 +1,44 @@
-From ceab59c75e6075a39aaf57373bb2bf17baaa54fa Mon Sep 17 00:00:00 2001
+From 440230e7507739778f732393f3da13bd48be338a Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:26:23 -0700
 Subject: wasmedge apple mobile guarded memory fallback
 
+Rebased onto 0.19.0. Upstream added Allocator::shrink (memory shrinking),
+the 12G reservation bound kMaxPageCount (#5584) and size_t overflow checks
+on the malloc path, and MemoryInstance gained LivePageCount. shrink takes
+the GuardPageBoundsCheck flag like resize and release (PROT_NONE remap /
+decommit when guarded, realloc otherwise); the kMaxPageCount bound guards
+allocateGuardedStable and the guarded resize on the 12G-reservation
+platforms (not the Apple-mobile reservation); allocateFallback and
+resizeFallback carry the size_t checks. The interpreter's fault prologue
+keeps its SA_SIGINFO / Windows condition after upstream's new statistics
+locals.
 ---
- include/runtime/instance/memory.h |  21 +--
- include/system/allocator.h        |  29 +++-
+ include/runtime/instance/memory.h |  24 +--
+ include/system/allocator.h        |  32 +++-
  lib/executor/engine/engine.cpp    |   2 +-
- lib/system/allocator.cpp          | 216 +++++++++++++++++++++---------
- 4 files changed, 190 insertions(+), 78 deletions(-)
+ lib/system/allocator.cpp          | 286 ++++++++++++++++++++----------
+ 4 files changed, 233 insertions(+), 111 deletions(-)
 
 diff --git a/include/runtime/instance/memory.h b/include/runtime/instance/memory.h
-index 5af0c2ffc..e8f1066e3 100644
+index 3c460e5c9..1258bc53d 100644
 --- a/include/runtime/instance/memory.h
 +++ b/include/runtime/instance/memory.h
 @@ -47,8 +47,10 @@ public:
    MemoryInstance() = delete;
    MemoryInstance(MemoryInstance &&Inst) noexcept
-       : MemType(Inst.MemType), DataPtr(Inst.DataPtr),
--        PageLimit(Inst.PageLimit) {
-+        PageLimit(Inst.PageLimit),
+       : MemType(Inst.MemType), DataPtr(Inst.DataPtr), PageLimit(Inst.PageLimit),
+-        LivePageCount(Inst.LivePageCount) {
++        LivePageCount(Inst.LivePageCount),
 +        GuardPageBoundsCheck(Inst.GuardPageBoundsCheck) {
      Inst.DataPtr = nullptr;
 +    Inst.GuardPageBoundsCheck = false;
    }
    MemoryInstance(const AST::MemoryType &MType,
                   uint64_t PageLim = kPageLimit64) noexcept
-@@ -69,7 +71,9 @@ public:
+@@ -70,7 +72,9 @@ public:
                      PageLimit);
-       MemType.getLimit().setMin(PageLimit);
+       setLivePageCount(PageLimit);
      }
 -    DataPtr = Allocator::allocate(MemType.getLimit().getMin());
 +    DataPtr = Allocator::allocate(MemType.getLimit().getMin(),
@@ -36,8 +46,8 @@ index 5af0c2ffc..e8f1066e3 100644
 +                                  &GuardPageBoundsCheck);
      if (DataPtr == nullptr) {
        spdlog::error("Memory Instance: Unable to find usable memory address."sv);
-       MemType.getLimit().setMin(0U);
-@@ -77,7 +81,8 @@ public:
+       setLivePageCount(0U);
+@@ -78,7 +82,8 @@ public:
      }
    }
    ~MemoryInstance() noexcept {
@@ -47,7 +57,7 @@ index 5af0c2ffc..e8f1066e3 100644
    }
  
    bool isShared() const noexcept { return MemType.getLimit().isShared(); }
-@@ -98,11 +103,7 @@ public:
+@@ -109,11 +114,7 @@ public:
    const AST::MemoryType &getMemoryType() const noexcept { return MemType; }
  
    bool canUseGuardPageBoundsCheck() const noexcept {
@@ -60,7 +70,7 @@ index 5af0c2ffc..e8f1066e3 100644
    }
  
    /// Check access size is valid.
-@@ -139,7 +140,8 @@ public:
+@@ -151,7 +152,8 @@ public:
                      PageLimit);
        return false;
      }
@@ -70,21 +80,31 @@ index 5af0c2ffc..e8f1066e3 100644
          NewPtr == nullptr) {
        return false;
      } else {
-@@ -458,6 +460,7 @@ private:
-   AST::MemoryType MemType;
+@@ -170,7 +172,8 @@ public:
+     if (isShared() || Count > Old) {
+       return false;
+     }
+-    auto *NewPtr = Allocator::shrink(DataPtr, Old, Old - Count);
++    auto *NewPtr =
++        Allocator::shrink(DataPtr, Old, Old - Count, GuardPageBoundsCheck);
+     if (NewPtr == nullptr) {
+       return false;
+     }
+@@ -492,6 +495,7 @@ private:
    uint8_t *DataPtr = nullptr;
    uint64_t PageLimit;
+   uint64_t LivePageCount;
 +  bool GuardPageBoundsCheck = false;
    std::mutex WaiterMapMutex;
    std::unordered_multimap<uint64_t, Waiter> WaiterMap;
    /// @}
 diff --git a/include/system/allocator.h b/include/system/allocator.h
-index ac084ea67..38ce8420b 100644
+index 81a653c03..60991a0d3 100644
 --- a/include/system/allocator.h
 +++ b/include/system/allocator.h
-@@ -14,27 +14,46 @@
- #pragma once
+@@ -15,31 +15,51 @@
  
+ #include "common/config.h"
  #include "common/defines.h"
 +
 +#if defined(__APPLE__) && __has_include(<TargetConditionals.h>)
@@ -127,6 +147,12 @@ index ac084ea67..38ce8420b 100644
 +                                         uint64_t NewPageCount,
 +                                         bool GuardPageBoundsCheck) noexcept;
  
+   WASMEDGE_EXPORT static uint8_t *shrink(uint8_t *Pointer,
+                                          uint64_t OldPageCount,
+-                                         uint64_t NewPageCount) noexcept;
++                                         uint64_t NewPageCount,
++                                         bool GuardPageBoundsCheck) noexcept;
+ 
    WASMEDGE_EXPORT static void release(uint8_t *Pointer,
 -                                      uint64_t PageCount) noexcept;
 +                                      uint64_t PageCount,
@@ -135,12 +161,12 @@ index ac084ea67..38ce8420b 100644
    static uint8_t *allocate_chunk(uint64_t Size) noexcept;
    static void release_chunk(uint8_t *Pointer, uint64_t Size) noexcept;
 diff --git a/lib/executor/engine/engine.cpp b/lib/executor/engine/engine.cpp
-index ed29546fe..7af806c0f 100644
+index be5d92972..efb971b63 100644
 --- a/lib/executor/engine/engine.cpp
 +++ b/lib/executor/engine/engine.cpp
-@@ -2086,7 +2086,7 @@ Expect<void> Executor::execute(Runtime::StackManager &StackMgr,
-     }
-   };
+@@ -2245,7 +2245,7 @@ Expect<void> Executor::execute(Runtime::StackManager &StackMgr,
+   const bool IsCostMeasuring =
+       Stat && Conf.getStatisticsConfigure().isCostMeasuring();
  
 -#if WASMEDGE_ALLOCATOR_IS_STABLE
 +#if defined(SA_SIGINFO) || WASMEDGE_OS_WINDOWS
@@ -148,28 +174,28 @@ index ed29546fe..7af806c0f 100644
    uint32_t FaultCode = PREPARE_FAULT(FaultHandler);
    if (unlikely(FaultCode != 0)) {
 diff --git a/lib/system/allocator.cpp b/lib/system/allocator.cpp
-index 91ec09ebe..40fba9fab 100644
+index 2f68ac955..bc23a7d17 100644
 --- a/lib/system/allocator.cpp
 +++ b/lib/system/allocator.cpp
-@@ -7,121 +7,211 @@
+@@ -7,166 +7,264 @@
  #include "common/defines.h"
  #include "common/errcode.h"
  
-+#include <algorithm>
-+#include <cstdlib>
-+#include <cstring>
-+
- #if WASMEDGE_OS_WINDOWS
- #include "system/winapi.h"
--#elif defined(HAVE_MMAP) && defined(__x86_64__) || defined(__aarch64__) ||     \
--    defined(__arm__) || (defined(__riscv) && __riscv_xlen == 64) ||            \
--    defined(__s390x__)
-+#elif defined(HAVE_MMAP)
- #include <sys/mman.h>
+-#if WASMEDGE_OS_WINDOWS
+-#include "system/winapi.h"
 -#else
--#include <cctype>
--#include <cstdlib>
--#include <cstring>
+-#if defined(HAVE_MMAP)
+-#include <sys/mman.h>
+-#endif
++#include <algorithm>
+ #include <cstdlib>
+ #include <cstring>
+ #include <limits>
++
++#if WASMEDGE_OS_WINDOWS
++#include "system/winapi.h"
++#elif defined(HAVE_MMAP)
++#include <sys/mman.h>
  #endif
  
  namespace WasmEdge {
@@ -177,9 +203,10 @@ index 91ec09ebe..40fba9fab 100644
  namespace {
  static inline constexpr const uint64_t kPageSize = UINT64_C(65536);
 -
--#if WASMEDGE_OS_WINDOWS || defined(HAVE_MMAP) && defined(__x86_64__) ||        \
--    defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64) ||        \
--    defined(__s390x__)
+-#if WASMEDGE_OS_WINDOWS ||                                                     \
+-    (defined(HAVE_MMAP) &&                                                     \
+-     (defined(__x86_64__) || defined(__aarch64__) ||                           \
+-      (defined(__riscv) && __riscv_xlen == 64) || defined(__s390x__)))
 -// Only define these two constants on the supported platform to avoid
 -// -Wunused-const-variable error when applying -Werror.
 +#if WASMEDGE_OS_WINDOWS ||                                                      \
@@ -189,6 +216,8 @@ index 91ec09ebe..40fba9fab 100644
 +      (defined(__aarch64__) && !WASMEDGE_APPLE_MOBILE_VM)))
  static inline constexpr const uint64_t k4G = UINT64_C(0x100000000);
  static inline constexpr const uint64_t k12G = UINT64_C(0x300000000);
+ // The memory starts at the 4G offset of the reserved 12G region.
+ static inline constexpr const uint64_t kMaxPageCount = (k12G - k4G) / kPageSize;
  #endif
 +#if defined(HAVE_MMAP) && defined(__aarch64__) && WASMEDGE_APPLE_MOBILE_VM
 +static inline constexpr const uint64_t k8G = UINT64_C(0x200000000);
@@ -200,6 +229,9 @@ index 91ec09ebe..40fba9fab 100644
 +}
 +
 +uint8_t *allocateFallback(uint64_t PageCount) noexcept {
++  if (PageCount > std::numeric_limits<size_t>::max() / kPageSize) {
++    return nullptr;
++  }
 +  auto *Result =
 +      reinterpret_cast<uint8_t *>(std::malloc(allocateBytes(PageCount)));
 +  if (Result == nullptr) {
@@ -213,6 +245,9 @@ index 91ec09ebe..40fba9fab 100644
 +
 +uint8_t *resizeFallback(uint8_t *Pointer, uint64_t OldPageCount,
 +                        uint64_t NewPageCount) noexcept {
++  if (NewPageCount > std::numeric_limits<size_t>::max() / kPageSize) {
++    return nullptr;
++  }
 +  auto *Result = reinterpret_cast<uint8_t *>(
 +      std::realloc(Pointer, allocateBytes(NewPageCount)));
 +  if (Result == nullptr) {
@@ -229,6 +264,9 @@ index 91ec09ebe..40fba9fab 100644
  #if WASMEDGE_OS_WINDOWS
 -  auto Reserved = reinterpret_cast<uint8_t *>(winapi::VirtualAlloc(
 +uint8_t *allocateGuardedStable(uint64_t PageCount) noexcept {
++  if (PageCount > kMaxPageCount) {
++    return nullptr;
++  }
 +  auto *Reserved = reinterpret_cast<uint8_t *>(winapi::VirtualAlloc(
        nullptr, k12G, winapi::MEM_RESERVE_, winapi::PAGE_NOACCESS_));
    if (Reserved == nullptr) {
@@ -244,12 +282,13 @@ index 91ec09ebe..40fba9fab 100644
 +  if (winapi::VirtualAlloc(Pointer, PageCount * kPageSize,
 +                           winapi::MEM_COMMIT_,
 +                           winapi::PAGE_READWRITE_) == nullptr) {
-+    winapi::VirtualFree(Reserved, 0, winapi::MEM_RELEASE_);
+     winapi::VirtualFree(Reserved, 0, winapi::MEM_RELEASE_);
      return nullptr;
    }
    return Pointer;
--#elif defined(HAVE_MMAP) && defined(__x86_64__) || defined(__aarch64__) ||     \
--    (defined(__riscv) && __riscv_xlen == 64) || defined(__s390x__)
+-#elif defined(HAVE_MMAP) &&                                                    \
+-    (defined(__x86_64__) || defined(__aarch64__) ||                            \
+-     (defined(__riscv) && __riscv_xlen == 64) || defined(__s390x__))
 -  auto Reserved = reinterpret_cast<uint8_t *>(
 +}
 +#elif defined(HAVE_MMAP) &&                                                     \
@@ -257,6 +296,9 @@ index 91ec09ebe..40fba9fab 100644
 +     (defined(__riscv) && __riscv_xlen == 64) || defined(__s390x__) ||         \
 +     (defined(__aarch64__) && !WASMEDGE_APPLE_MOBILE_VM))
 +uint8_t *allocateGuardedStable(uint64_t PageCount) noexcept {
++  if (PageCount > kMaxPageCount) {
++    return nullptr;
++  }
 +  auto *Reserved = reinterpret_cast<uint8_t *>(
        mmap(nullptr, k12G, PROT_NONE,
             MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0));
@@ -273,13 +315,12 @@ index 91ec09ebe..40fba9fab 100644
 +  if (mmap(Pointer, PageCount * kPageSize, PROT_READ | PROT_WRITE,
 +           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1,
 +           0) == MAP_FAILED) {
-+    munmap(Reserved, k12G);
+     munmap(Reserved, k12G);
      return nullptr;
    }
    return Pointer;
 -#else
--  auto Result = reinterpret_cast<uint8_t *>(std::malloc(kPageSize * PageCount));
--  if (Result == nullptr) {
+-  if (PageCount > std::numeric_limits<size_t>::max() / kPageSize) {
 +}
 +#endif
 +
@@ -291,8 +332,9 @@ index 91ec09ebe..40fba9fab 100644
 +  if (Reserved == MAP_FAILED) {
      return nullptr;
    }
--  std::memset(Result, 0, kPageSize * PageCount);
--  return Result;
+-  auto Result = reinterpret_cast<uint8_t *>(
+-      std::malloc(PageCount == 0 ? 1 : kPageSize * PageCount));
+-  if (Result == nullptr) {
 +  if (PageCount == 0) {
 +    return Reserved;
 +  }
@@ -300,11 +342,13 @@ index 91ec09ebe..40fba9fab 100644
 +           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1,
 +           0) == MAP_FAILED) {
 +    munmap(Reserved, k8G);
-+    return nullptr;
-+  }
+     return nullptr;
+   }
+-  std::memset(Result, 0, kPageSize * PageCount);
+-  return Result;
 +  return Reserved;
 +}
- #endif
++#endif
 +
 +} // namespace
 +
@@ -327,7 +371,7 @@ index 91ec09ebe..40fba9fab 100644
 +     (defined(__aarch64__) && !WASMEDGE_APPLE_MOBILE_VM))
 +    Result = allocateGuardedStable(PageCount);
 +    UsedGuardPageBoundsCheck = Result != nullptr;
-+#endif
+ #endif
 +  }
 +
 +  if (Result == nullptr) {
@@ -348,6 +392,9 @@ index 91ec09ebe..40fba9fab 100644
    assuming(NewPageCount > OldPageCount);
 +  if (GuardPageBoundsCheck) {
  #if WASMEDGE_OS_WINDOWS
+-  if (Pointer == nullptr || NewPageCount > kMaxPageCount) {
+-    return nullptr;
+-  }
 -  if (winapi::VirtualAlloc(Pointer + OldPageCount * kPageSize,
 -                           (NewPageCount - OldPageCount) * kPageSize,
 -                           winapi::MEM_COMMIT_,
@@ -355,15 +402,21 @@ index 91ec09ebe..40fba9fab 100644
 -    return nullptr;
 -  }
 -  return Pointer;
--#elif defined(HAVE_MMAP) && (defined(__x86_64__) || defined(__aarch64__) ||    \
--                             (defined(__riscv) && __riscv_xlen == 64)) ||      \
--    defined(__s390x__)
+-#elif defined(HAVE_MMAP) &&                                                    \
+-    (defined(__x86_64__) || defined(__aarch64__) ||                            \
+-     (defined(__riscv) && __riscv_xlen == 64) || defined(__s390x__))
+-  if (Pointer == nullptr || NewPageCount > kMaxPageCount) {
+-    return nullptr;
+-  }
 -  if (mmap(Pointer + OldPageCount * kPageSize,
 -           (NewPageCount - OldPageCount) * kPageSize, PROT_READ | PROT_WRITE,
 -           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) {
 -    return nullptr;
 -  }
 -  return Pointer;
++    if (Pointer == nullptr || NewPageCount > kMaxPageCount) {
++      return nullptr;
++    }
 +    if (winapi::VirtualAlloc(Pointer + OldPageCount * kPageSize,
 +                             (NewPageCount - OldPageCount) * kPageSize,
 +                             winapi::MEM_COMMIT_,
@@ -374,6 +427,11 @@ index 91ec09ebe..40fba9fab 100644
 +#elif defined(HAVE_MMAP) &&                                                     \
 +    ((defined(__x86_64__) || defined(__aarch64__) ||                            \
 +      (defined(__riscv) && __riscv_xlen == 64)) || defined(__s390x__))
++#if !WASMEDGE_APPLE_MOBILE_VM
++    if (Pointer == nullptr || NewPageCount > kMaxPageCount) {
++      return nullptr;
++    }
++#endif
 +    if (mmap(Pointer + OldPageCount * kPageSize,
 +             (NewPageCount - OldPageCount) * kPageSize, PROT_READ | PROT_WRITE,
 +             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) {
@@ -381,10 +439,13 @@ index 91ec09ebe..40fba9fab 100644
 +    }
 +    return Pointer;
  #else
+-  if (NewPageCount > std::numeric_limits<size_t>::max() / kPageSize) {
+     return nullptr;
+-  }
 -  auto Result = reinterpret_cast<uint8_t *>(
 -      std::realloc(Pointer, NewPageCount * kPageSize));
 -  if (Result == nullptr) {
-     return nullptr;
+-    return nullptr;
 -  }
 -  std::memset(Result + OldPageCount * kPageSize, 0,
 -              (NewPageCount - OldPageCount) * kPageSize);
@@ -394,12 +455,61 @@ index 91ec09ebe..40fba9fab 100644
 +  return resizeFallback(Pointer, OldPageCount, NewPageCount);
  }
  
+ WASMEDGE_EXPORT uint8_t *Allocator::shrink(uint8_t *Pointer,
+                                            uint64_t OldPageCount,
+-                                           uint64_t NewPageCount) noexcept {
++                                           uint64_t NewPageCount,
++                                           bool GuardPageBoundsCheck) noexcept {
+   assuming(NewPageCount < OldPageCount);
++  if (GuardPageBoundsCheck) {
+ #if WASMEDGE_OS_WINDOWS
+-  if (!winapi::VirtualFree(Pointer + NewPageCount * kPageSize,
+-                           (OldPageCount - NewPageCount) * kPageSize,
+-                           winapi::MEM_DECOMMIT_)) {
+-    return nullptr;
+-  }
+-  return Pointer;
+-#elif defined(HAVE_MMAP) &&                                                    \
+-    (defined(__x86_64__) || defined(__aarch64__) ||                            \
+-     (defined(__riscv) && __riscv_xlen == 64) || defined(__s390x__))
+-  if (mmap(Pointer + NewPageCount * kPageSize,
+-           (OldPageCount - NewPageCount) * kPageSize, PROT_NONE,
+-           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1,
+-           0) == MAP_FAILED) {
+-    return nullptr;
+-  }
+-  return Pointer;
++    if (!winapi::VirtualFree(Pointer + NewPageCount * kPageSize,
++                             (OldPageCount - NewPageCount) * kPageSize,
++                             winapi::MEM_DECOMMIT_)) {
++      return nullptr;
++    }
++    return Pointer;
++#elif defined(HAVE_MMAP) &&                                                     \
++    ((defined(__x86_64__) || defined(__aarch64__) ||                            \
++      (defined(__riscv) && __riscv_xlen == 64)) || defined(__s390x__))
++    if (mmap(Pointer + NewPageCount * kPageSize,
++             (OldPageCount - NewPageCount) * kPageSize, PROT_NONE,
++             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1,
++             0) == MAP_FAILED) {
++      return nullptr;
++    }
++    return Pointer;
+ #else
+-  return reinterpret_cast<uint8_t *>(
+-      std::realloc(Pointer, NewPageCount == 0 ? 1 : NewPageCount * kPageSize));
++    return nullptr;
+ #endif
++  }
++  return resizeFallback(Pointer, OldPageCount, NewPageCount);
+ }
+ 
 -WASMEDGE_EXPORT void Allocator::release(uint8_t *Pointer, uint64_t) noexcept {
 -#if WASMEDGE_OS_WINDOWS
 -  winapi::VirtualFree(Pointer - k4G, 0, winapi::MEM_RELEASE_);
--#elif defined(HAVE_MMAP) && (defined(__x86_64__) || defined(__aarch64__) ||    \
--                             (defined(__riscv) && __riscv_xlen == 64)) ||      \
--    defined(__s390x__)
+-#elif defined(HAVE_MMAP) &&                                                    \
+-    (defined(__x86_64__) || defined(__aarch64__) ||                            \
+-     (defined(__riscv) && __riscv_xlen == 64) || defined(__s390x__))
 +WASMEDGE_EXPORT void Allocator::release(uint8_t *Pointer, uint64_t,
 +                                        bool GuardPageBoundsCheck) noexcept {
    if (Pointer == nullptr) {

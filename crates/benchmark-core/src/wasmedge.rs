@@ -84,7 +84,8 @@ struct WasmEdgeValue {
 //  14  ExceptionHandling
 //  15  Memory64
 //  16  Threads
-//  17  Component
+//  17  WideArithmetic
+//  18  Component
 const PROP_MULTI_VALUE: u32 = 3;
 const PROP_BULK_MEMORY: u32 = 4;
 const PROP_REFERENCE_TYPES: u32 = 5;
@@ -156,7 +157,7 @@ extern "C" {
         cxt: *mut WasmEdgeModuleInstanceContext,
         name: WasmEdgeString,
         func: *mut WasmEdgeFunctionInstanceContext,
-    );
+    ) -> WasmEdgeResult;
     fn WasmEdge_BytesDelete(bytes: WasmEdgeBytes);
 
     // Executor-level API: separate loader / validator / executor / store,
@@ -718,8 +719,10 @@ mod femtovg_binding {
                 return Err(anyhow!("WasmEdge_FunctionInstanceCreate failed"));
             }
             let n = unsafe { WasmEdge_StringCreateByCString(fname.as_ptr() as *const c_char) };
-            unsafe { WasmEdge_ModuleInstanceAddFunction(host, n, f) };
+            // 0.19.0 returns a result; on failure the function stays ours.
+            let r = unsafe { WasmEdge_ModuleInstanceAddFunction(host, n, f) };
             unsafe { WasmEdge_StringDelete(n) };
+            err_from(r, "ModuleInstanceAddFunction(fvg)")?;
         }
         err_from(unsafe { WasmEdge_ExecutorRegisterImport(executor, store, host) }, "ExecutorRegisterImport(fvg)")?;
 

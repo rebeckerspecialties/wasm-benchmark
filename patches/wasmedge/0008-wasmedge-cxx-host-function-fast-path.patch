@@ -1,18 +1,21 @@
-From dbdf079925a0abc9436f0196312d928ec28a5071 Mon Sep 17 00:00:00 2001
+From 6aa7b67fead6e76e665ea5404963b9ed73a7256c Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:26:01 -0700
 Subject: wasmedge cxx host function fast path
 
+Rebased onto 0.19.0: CxxAPIHostFunc sits after upstream's new
+compileBytes() helper (#ifdef WASMEDGE_USE_LLVM) in the anonymous
+namespace; no other change.
 ---
  include/api/wasmedge/wasmedge_instance.h | 18 ++++++++
  lib/api/wasmedge.cpp                     | 52 ++++++++++++++++++++++++
  2 files changed, 70 insertions(+)
 
 diff --git a/include/api/wasmedge/wasmedge_instance.h b/include/api/wasmedge/wasmedge_instance.h
-index e5afc1eef..d2355297c 100644
+index 425feef4b..f6c5abd7f 100644
 --- a/include/api/wasmedge/wasmedge_instance.h
 +++ b/include/api/wasmedge/wasmedge_instance.h
-@@ -655,6 +655,24 @@ WasmEdge_FunctionInstanceCreateBinding(
+@@ -685,6 +685,24 @@ WasmEdge_FunctionInstanceCreateBinding(
      const WasmEdge_FunctionTypeContext *Type, WasmEdge_WrapFunc_t WrapFunc,
      void *Binding, void *Data, const uint64_t Cost) WASMEDGE_CAPI_NOEXCEPT;
  
@@ -36,14 +39,14 @@ index e5afc1eef..d2355297c 100644
 +
  /// Get the function data field of the function instance.
  ///
- /// The function data is passed during FunctionInstance creation.
+ /// The function data is the `Data` argument of the
 diff --git a/lib/api/wasmedge.cpp b/lib/api/wasmedge.cpp
-index 8ffa2c45c..1759bcc19 100644
+index ca2f28e74..8e82b1b00 100644
 --- a/lib/api/wasmedge.cpp
 +++ b/lib/api/wasmedge.cpp
-@@ -551,6 +551,42 @@ private:
-   void *Data;
- };
+@@ -625,6 +625,42 @@ WasmEdge::Expect<void> compileBytes(WasmEdge_CompilerContext &Cxt,
+ }
+ #endif
  
 +class CxxAPIHostFunc : public Runtime::HostFunctionBase {
 +public:
@@ -84,7 +87,7 @@ index 8ffa2c45c..1759bcc19 100644
  } // namespace
  
  #ifdef __cplusplus
-@@ -2781,6 +2817,22 @@ WasmEdge_FunctionInstanceCreateBinding(const WasmEdge_FunctionTypeContext *Type,
+@@ -2935,6 +2971,22 @@ WasmEdge_FunctionInstanceCreateBinding(const WasmEdge_FunctionTypeContext *Type,
    return nullptr;
  }
  

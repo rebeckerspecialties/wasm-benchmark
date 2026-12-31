@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the component-aware CLIs that scripts/feature-matrix.sh (and the
 # WASI 0.3 async benchmark) drive, into target/cm-tools/:
-#   wasmtime   wasmtime v49 CLI from the submodule, with Pulley + component
+#   wasmtime   wasmtime v52 CLI from the submodule, with Pulley + component
 #              model + component-model-async (run with --target pulley64);
 #              built like the harness: pinned nightly, --cfg=pulley_tail_calls,
 #              -C target-cpu=apple-a12

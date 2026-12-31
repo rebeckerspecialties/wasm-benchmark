@@ -65,28 +65,28 @@ jobs:
 
       - name: Install pinned rustup toolchains
         run: |
-          # nightly-2026-07-05 (1.98.0-nightly) — every harness build:
+          # nightly-2026-12-14 (1.102.0-nightly) — every harness build:
           #   build-lib.sh (device libs, Tier-3 build-std) and
           #   build-host-cli.sh; needed for --cfg=pulley_tail_calls and
-          #   tinywasm's nightly-tail-calls. wasmtime v49 needs >= 1.96,
-          #   tinywasm 0.11 >= 1.98.
+          #   tinywasm's nightly features. wasmtime v52 needs >= 1.98,
+          #   tinywasm's `next` >= 1.101.
           # 1.93.1 — the wasm32 guest builds (build-workloads.sh etc.).
-          rustup toolchain install nightly-2026-07-05 --component rust-src
+          rustup toolchain install nightly-2026-12-14 --component rust-src
           rustup toolchain install 1.93.1
-          rustup target add --toolchain nightly-2026-07-05 \
+          rustup target add --toolchain nightly-2026-12-14 \
             aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim
           rustup target add --toolchain 1.93.1 wasm32-unknown-unknown wasm32-wasip2
           # Tier-3 watchOS/tvOS use build-std on the nightly; nothing to
           # add via `rustup target`.
 
-      - name: Install build deps (cmake, ninja, zig 0.16, wasm-tools)
+      - name: Install build deps (cmake, ninja, zig 0.17, wasm-tools)
         run: |
           # wasm-tools: build-workloads.sh assembles the feature benchmarks'
-          # WAT and checks their opcodes survived. zwasm and wasmz build
-          # with Zig 0.16 (the `zig` formula has moved on); zig@0.16 is
-          # keg-only.
-          brew install cmake ninja zig@0.16 wasm-tools
-          echo "$(brew --prefix zig@0.16)/bin" >> "$GITHUB_PATH"
+          # WAT and checks their opcodes survived. zwasm v2.12.2 and wasmz
+          # v0.2.1 need Zig 0.17.1; zig@0.17 keeps CI there when the `zig`
+          # formula moves on.
+          brew install cmake ninja zig@0.17 wasm-tools
+          echo "$(brew --prefix zig@0.17)/bin" >> "$GITHUB_PATH"
 
       - name: Build wasm workloads
         run: ./scripts/build-workloads.sh

@@ -1,4 +1,4 @@
-From 1c91c4b49349e65667049f8f074ef442a6f4316a Mon Sep 17 00:00:00 2001
+From ac679bcbd16063d6a58615051ef6bd4682da0820 Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:26:00 -0700
 Subject: include thread local error detail in result message
@@ -6,15 +6,20 @@ Subject: include thread local error detail in result message
 Rebased onto 0.17.2-rc.3: upstream only renamed the fallback logger
 (""s -> "WasmEdge"s) inside setLoggingCallback, which this patch
 replaces wholesale with a combined logger already named "WasmEdge".
+
+Rebased onto 0.19.0: WasmEdge_ResultGetMessage now looks codes up with
+ErrCodeStr.find() and falls back to UserDefinedError (renamed from
+UserDefError); the base message comes from that lookup and the
+thread-local detail lines are appended after it as before.
 ---
  include/api/wasmedge/wasmedge_basic.h |   3 +
  include/common/spdlog.h               |   6 ++
- lib/api/wasmedge.cpp                  |  63 ++++++++++++--
+ lib/api/wasmedge.cpp                  |  55 +++++++++++-
  lib/common/spdlog.cpp                 | 120 ++++++++++++++++++++++----
- 4 files changed, 172 insertions(+), 20 deletions(-)
+ 4 files changed, 166 insertions(+), 18 deletions(-)
 
 diff --git a/include/api/wasmedge/wasmedge_basic.h b/include/api/wasmedge/wasmedge_basic.h
-index 836eb0cc6..2df79afef 100644
+index c8c66c601..fbb0dc72a 100644
 --- a/include/api/wasmedge/wasmedge_basic.h
 +++ b/include/api/wasmedge/wasmedge_basic.h
 @@ -321,6 +321,9 @@ WasmEdge_ResultGetCategory(const WasmEdge_Result Res) WASMEDGE_CAPI_NOEXCEPT;
@@ -28,7 +33,7 @@ index 836eb0cc6..2df79afef 100644
  /// \param Res the WasmEdge_Result struct.
  ///
 diff --git a/include/common/spdlog.h b/include/common/spdlog.h
-index 6c560299e..00560c2c2 100644
+index 65997f2f3..453c8af3b 100644
 --- a/include/common/spdlog.h
 +++ b/include/common/spdlog.h
 @@ -44,6 +44,12 @@ bool setLoggingLevelFromString(std::string_view Level);
@@ -45,10 +50,10 @@ index 6c560299e..00560c2c2 100644
  } // namespace WasmEdge
  
 diff --git a/lib/api/wasmedge.cpp b/lib/api/wasmedge.cpp
-index b0df599f8..0bdb5539b 100644
+index ed72420a3..a6b9c18e3 100644
 --- a/lib/api/wasmedge.cpp
 +++ b/lib/api/wasmedge.cpp
-@@ -139,6 +139,38 @@ namespace {
+@@ -142,6 +142,38 @@ namespace {
  
  using namespace WasmEdge;
  
@@ -87,7 +92,7 @@ index b0df599f8..0bdb5539b 100644
  // Helper function for returning a WasmEdge_Result by error code.
  inline constexpr WasmEdge_Result
  genWasmEdge_Result(const ErrCode::Value &Code) noexcept {
-@@ -304,10 +336,14 @@ inline WasmEdge_Result handleCAPIError() noexcept {
+@@ -358,10 +390,14 @@ inline WasmEdge_Result handleCAPIError() noexcept {
    try {
      throw;
    } catch (const std::bad_alloc &) {
@@ -102,7 +107,7 @@ index b0df599f8..0bdb5539b 100644
      spdlog::error("C API failed: unknown exception"sv);
    }
    return genWasmEdge_Result(ErrCode::Value::RuntimeError);
-@@ -315,12 +351,15 @@ inline WasmEdge_Result handleCAPIError() noexcept {
+@@ -369,12 +405,15 @@ inline WasmEdge_Result handleCAPIError() noexcept {
  
  template <typename T, typename U, typename... CxtT>
  inline WasmEdge_Result wrap(T &&Proc, U &&Then, CxtT *...Cxts) noexcept {
@@ -118,25 +123,22 @@ index b0df599f8..0bdb5539b 100644
          return genWasmEdge_Result(Res.error());
        }
      } catch (...) {
-@@ -886,12 +925,26 @@ WasmEdge_ResultGetCategory(const WasmEdge_Result Res) noexcept {
+@@ -966,15 +1005,25 @@ WasmEdge_ResultGetCategory(const WasmEdge_Result Res) noexcept {
  
  WASMEDGE_CAPI_EXPORT const char *
  WasmEdge_ResultGetMessage(const WasmEdge_Result Res) noexcept {
-+  const char *BaseMessage = nullptr;
-   if (WasmEdge_ResultGetCategory(Res) != WasmEdge_ErrCategory_WASM) {
--    return WasmEdge::ErrCodeStr[WasmEdge::ErrCode::Value::UserDefError].data();
--  }
--  return WasmEdge::ErrCodeStr[static_cast<WasmEdge::ErrCode::Value>(
--                                  WasmEdge_ResultGetCode(Res))]
++  const char *BaseMessage =
++      WasmEdge::ErrCodeStr[WasmEdge::ErrCode::Value::UserDefinedError].data();
+   if (WasmEdge_ResultGetCategory(Res) == WasmEdge_ErrCategory_WASM) {
+     if (auto Iter = WasmEdge::ErrCodeStr.find(
+             static_cast<WasmEdge::ErrCode::Value>(WasmEdge_ResultGetCode(Res)));
+         Iter != WasmEdge::ErrCodeStr.end()) {
+-      return Iter->second.data();
++      BaseMessage = Iter->second.data();
+     }
+   }
+-  return WasmEdge::ErrCodeStr[WasmEdge::ErrCode::Value::UserDefinedError]
 -      .data();
-+    BaseMessage =
-+        WasmEdge::ErrCodeStr[WasmEdge::ErrCode::Value::UserDefError].data();
-+  } else {
-+    BaseMessage =
-+        WasmEdge::ErrCodeStr[static_cast<WasmEdge::ErrCode::Value>(
-+            WasmEdge_ResultGetCode(Res))]
-+            .data();
-+  }
 +  if (LastResultDetailMessage.empty()) {
 +    return BaseMessage;
 +  }
@@ -151,7 +153,7 @@ index b0df599f8..0bdb5539b 100644
  
  // <<<<<<<< WasmEdge result functions <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
 diff --git a/lib/common/spdlog.cpp b/lib/common/spdlog.cpp
-index 717d04879..9493be244 100644
+index 1ad0d5bb2..f92f5c8e7 100644
 --- a/lib/common/spdlog.cpp
 +++ b/lib/common/spdlog.cpp
 @@ -44,25 +44,90 @@ using color_sink_t = spdlog::sinks::wincolor_stdout_sink_mt;

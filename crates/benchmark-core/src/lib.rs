@@ -1876,7 +1876,7 @@ pub extern "C" fn bench_run_graphql_validation_as_wasmedge() -> BenchReport {
 // zwasm (clojurewasm/zwasm) — Zig pure-interpreter mode, built with
 // `-Djit=false`. arm64_32-apple-watchos is supported via
 // `patches/zwasm/0001-arm64_32-apple-watchos-support.patch` — see
-// the patch header for the full rationale (Zig 0.16 spelling is
+// the patch header for the full rationale (Zig spelling is
 // `aarch64-watchos-ilp32`; single_threaded static lib + self-contained
 // panic/logFn + ILP32 narrowing fixes).
 // ---------------------------------------------------------------------
@@ -1979,11 +1979,10 @@ pub extern "C" fn bench_run_graphql_validation_as_zwasm() -> BenchReport {
 }
 
 // ---------------------------------------------------------------------
-// wasmz (Ray-D-Song/wasmz) — Zig pure-interpreter, ported to Zig 0.16.
+// wasmz (Ray-D-Song/wasmz) — Zig pure-interpreter (Zig 0.17).
 // arm64_32-apple-watchos is supported via
-// `patches/wasmz/0002-arm64_32-apple-watchos-support.patch` (Zig 0.16
-// spelling `aarch64-watchos-ilp32`; same approach as zwasm —
-// single_threaded static lib + self-contained panic/logFn).
+// `patches/wasmz/0002-arm64_32-apple-watchos-support.patch` (Zig
+// spelling `aarch64-watchos-ilp32`).
 // ---------------------------------------------------------------------
 
 #[unsafe(no_mangle)]

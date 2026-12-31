@@ -1,8 +1,8 @@
-From d88799ff2fd1b7f7a667d87ed50af4c3cdfbb778 Mon Sep 17 00:00:00 2001
+From 443d028b5bfad3dfcb877e1f992acd2e1dbed6be Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Wed, 20 May 2026 23:11:27 -0700
-Subject: fast-interp: regression tests for dot-product i16-intermediate
- overflow
+Subject: [PATCH 07/13] fast-interp: regression tests for dot-product
+ i16-intermediate overflow
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -188,3 +188,6 @@ index 6e767770..234cb4b7 100644
 +    wasm_runtime_deinstantiate(inst);
 +    wasm_runtime_unload(module);
 +}
+-- 
+2.98.0
+

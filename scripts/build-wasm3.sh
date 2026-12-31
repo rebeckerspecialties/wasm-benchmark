@@ -53,7 +53,12 @@ SOURCES=(
   m3_validate.c
 )
 
-COMMON_CFLAGS="-O3 -std=c99 -DNDEBUG -fno-exceptions"
+# d_m3GuardedMemory=0: since v0.9.1 wasm3 turns on guard-page memories for
+# every 64-bit POSIX target (an 8 GiB reservation per memory and SIGSEGV /
+# SIGBUS handlers). watchOS kills an app that installs fatal-signal handlers
+# and has no sigaltstack, and iOS refuses reservations that large, so wasm3
+# keeps its bounds checks, like Pulley and WAMR here.
+COMMON_CFLAGS="-O3 -std=c99 -DNDEBUG -fno-exceptions -Dd_m3GuardedMemory=0"
 # CPU baseline and tuning per platform, as on the Rust side.
 # shellcheck source=cpu-flags.sh
 source "${ROOT}/scripts/cpu-flags.sh"

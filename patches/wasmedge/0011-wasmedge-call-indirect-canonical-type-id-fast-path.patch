@@ -1,4 +1,4 @@
-From b8c66a0c826133a7dded722cdfc2b7f3db80ecf7 Mon Sep 17 00:00:00 2001
+From 3a530bc82b4ec6fb9b5913e57c434c71f0cf8ae5 Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:26:54 -0700
 Subject: wasmedge call indirect canonical type id fast path
@@ -7,41 +7,52 @@ Rebased onto 0.17.2-rc.3: upstream #4920 hoisted retrieveFuncRef() above
 the type check and added an UninitializedElement null check, so the
 fast path now reuses that FuncInst instead of re-deriving it; the two
 header conflicts are #4850 comment rewording only.
+
+Rebased onto 0.19.0: upstream #5383 moved call_indirect, the compiled
+call_indirect proxy and proxyTableGetFuncSymbol to
+Runtime::Matcher::matchRef (spec subtyping); matchCallIndirectType now
+takes the reference and falls back to matchRef when the canonical IDs do
+not match, instead of calling AST::TypeMatcher directly. In
+proxyTableGetFuncSymbol the helper replaces matchRef behind upstream's new
+same-module, same-index shortcut. FunctionInstance gained CompiledCode
+(lazy JIT) and getTypeList() became public in ModuleInstance; the
+canonical-ID members and helpers sit next to them.
 ---
- include/executor/executor.h          |  6 ++
- include/runtime/instance/function.h  | 89 ++++++++++++++++++++++++++++
- include/runtime/instance/module.h    | 16 +++++
- lib/executor/engine/controlInstr.cpp | 45 ++++++++++----
- lib/executor/engine/proxy.cpp        | 28 +--------
- 5 files changed, 145 insertions(+), 39 deletions(-)
+ include/executor/executor.h          |  7 +++
+ include/runtime/instance/function.h  | 88 ++++++++++++++++++++++++++++
+ include/runtime/instance/module.h    | 17 ++++++
+ lib/executor/engine/controlInstr.cpp | 24 +++++++-
+ lib/executor/engine/proxy.cpp        |  6 +-
+ 5 files changed, 135 insertions(+), 7 deletions(-)
 
 diff --git a/include/executor/executor.h b/include/executor/executor.h
-index c87e3c6c5..4d9a9f701 100644
+index 3d6e48b68..bfbcb680f 100644
 --- a/include/executor/executor.h
 +++ b/include/executor/executor.h
-@@ -535,6 +535,12 @@ private:
+@@ -473,6 +473,13 @@ private:
    std::vector<ValVariant>
    packVals(const ValType &Type, std::vector<ValVariant> &&Vals) const noexcept;
  
 +  /// Helper function for matching call_indirect targets with a canonical
 +  /// function signature fast path before falling back to structural matching.
-+  bool matchCallIndirectType(
-+      const Runtime::Instance::ModuleInstance &ModInst, uint32_t TypeIdx,
-+      const Runtime::Instance::FunctionInstance &FuncInst) const noexcept;
++  bool matchCallIndirectType(const Runtime::Instance::ModuleInstance &ModInst,
++                             uint32_t TypeIdx,
++                             const Runtime::Instance::FunctionInstance &FuncInst,
++                             const RefVariant &Ref) const noexcept;
 +
    /// Helper function for unpacking ValVariant for packed type.
    ValVariant unpackVal(const ValType &Type, const ValVariant &Val,
                         bool IsSigned = false) const noexcept;
 diff --git a/include/runtime/instance/function.h b/include/runtime/instance/function.h
-index f19bfaab2..5b94f27d9 100644
+index c3e2892e9..7ea51ff14 100644
 --- a/include/runtime/instance/function.h
 +++ b/include/runtime/instance/function.h
-@@ -18,9 +18,15 @@
+@@ -18,10 +18,15 @@
  #include "runtime/hostfunc.h"
  #include "runtime/instance/composite.h"
  
 +#include <atomic>
-+#include <cstddef>
+ #include <cstddef>
 +#include <cstdint>
  #include <memory>
 +#include <mutex>
@@ -52,7 +63,7 @@ index f19bfaab2..5b94f27d9 100644
  #include <vector>
  
  namespace WasmEdge {
-@@ -32,11 +38,13 @@ class ModuleInstance;
+@@ -33,12 +38,14 @@ class ModuleInstance;
  class FunctionInstance : public CompositeBase {
  public:
    using CompiledFunction = void;
@@ -61,12 +72,13 @@ index f19bfaab2..5b94f27d9 100644
    FunctionInstance() = delete;
    /// Move constructor.
    FunctionInstance(FunctionInstance &&Inst) noexcept
-       : CompositeBase(Inst.ModInst, Inst.TypeIdx), FuncType(Inst.FuncType),
+       : CompositeBase(Inst.ModInst, Inst.TypeIdx),
+         CompiledCode(Inst.CompiledCode), FuncType(Inst.FuncType),
 +        CanonicalFuncTypeId(Inst.CanonicalFuncTypeId),
          Data(std::move(Inst.Data)) {
      assuming(ModInst);
    }
-@@ -46,6 +54,7 @@ public:
+@@ -48,6 +55,7 @@ public:
                     Span<const std::pair<uint32_t, ValType>> Locs,
                     AST::InstrView Expr) noexcept
        : CompositeBase(Mod, TIdx), FuncType(Type),
@@ -74,15 +86,15 @@ index f19bfaab2..5b94f27d9 100644
          Data(std::in_place_type_t<WasmFunction>(), Locs, Expr) {
      assuming(ModInst);
    }
-@@ -54,6 +63,7 @@ public:
+@@ -56,6 +64,7 @@ public:
                     const AST::FunctionType &Type,
                     Symbol<CompiledFunction> S) noexcept
-       : CompositeBase(Mod, TIdx), FuncType(Type),
+       : CompositeBase(Mod, TIdx), CompiledCode(S.get()), FuncType(Type),
 +        CanonicalFuncTypeId(canonicalizeFuncTypeId(Type)),
          Data(std::in_place_type_t<Symbol<CompiledFunction>>(), std::move(S)) {
      assuming(ModInst);
    }
-@@ -61,12 +71,14 @@ public:
+@@ -63,12 +72,14 @@ public:
    FunctionInstance(const ModuleInstance *Mod, const uint32_t TIdx,
                     std::unique_ptr<HostFunctionBase> &&Func) noexcept
        : CompositeBase(Mod, TIdx), FuncType(Func->getFuncType()),
@@ -97,7 +109,7 @@ index f19bfaab2..5b94f27d9 100644
          Data(std::in_place_type_t<std::unique_ptr<HostFunctionBase>>(),
               std::move(Func)) {}
  
-@@ -88,6 +100,9 @@ public:
+@@ -90,6 +101,9 @@ public:
    /// Getter for function type.
    const AST::FunctionType &getFuncType() const noexcept { return FuncType; }
  
@@ -107,8 +119,8 @@ index f19bfaab2..5b94f27d9 100644
    /// Getter for function local variables.
    Span<const std::pair<uint32_t, ValType>> getLocals() const noexcept {
      return std::get_if<WasmFunction>(&Data)->Locals;
-@@ -117,6 +132,79 @@ public:
-     return *std::get_if<std::unique_ptr<HostFunctionBase>>(&Data)->get();
+@@ -150,6 +164,79 @@ public:
+     return true;
    }
  
 +  static uint32_t canonicalizeFuncTypeId(const AST::FunctionType &Type) noexcept {
@@ -187,19 +199,19 @@ index f19bfaab2..5b94f27d9 100644
  private:
    struct WasmFunction {
      const std::vector<std::pair<uint32_t, ValType>> Locals;
-@@ -140,6 +228,7 @@ private:
-   /// @{
- 
+@@ -176,6 +263,7 @@ private:
+   /// call_indirect fast path.
+   void *CompiledCode = nullptr;
    const AST::FunctionType &FuncType;
 +  uint32_t CanonicalFuncTypeId;
    std::variant<WasmFunction, Symbol<CompiledFunction>,
                 std::unique_ptr<HostFunctionBase>>
        Data;
 diff --git a/include/runtime/instance/module.h b/include/runtime/instance/module.h
-index f35a34c20..20af900a8 100644
+index a4b6d079e..cde5dfc68 100644
 --- a/include/runtime/instance/module.h
 +++ b/include/runtime/instance/module.h
-@@ -239,6 +239,7 @@ protected:
+@@ -353,6 +353,7 @@ protected:
      std::unique_lock Lock(Mutex);
      OwnedTypes.push_back(std::make_unique<AST::SubType>(SType));
      Types.push_back(OwnedTypes.back().get());
@@ -207,18 +219,19 @@ index f35a34c20..20af900a8 100644
    }
  
    /// Create and add instances to this module instance.
-@@ -338,6 +339,10 @@ protected:
+@@ -466,6 +467,11 @@ protected:
+     ExpTags.insert_or_assign(std::string(Name), TagInsts[Idx]);
+   }
  
-   /// Get defined type list.
-   Span<const AST::SubType *const> getTypeList() const noexcept { return Types; }
 +  uint32_t getCanonicalFuncTypeId(uint32_t Idx) const noexcept {
 +    assuming(Idx < CanonicalFuncTypeIds.size());
 +    return CanonicalFuncTypeIds[Idx];
 +  }
- 
++
    /// Get instance pointer by index.
-   Expect<const AST::SubType *> getType(uint32_t Idx) const noexcept {
-@@ -472,10 +477,20 @@ protected:
+   const AST::SubType *unsafeGetType(uint32_t Idx) const noexcept {
+     return Types[Idx];
+@@ -611,10 +617,20 @@ protected:
    /// Unsafely import a defined type from a host function into this module.
    void unsafeImportDefinedType(const AST::SubType &SType) {
      Types.push_back(&SType);
@@ -236,10 +249,10 @@ index f35a34c20..20af900a8 100644
 +        SType.getCompositeType().getFuncType());
 +  }
 +
-   /// Unsafely create and add the instance to this module.
-   template <typename T, typename... Args>
-   std::enable_if_t<IsInstanceV<T>, void>
-@@ -547,6 +562,7 @@ protected:
+   /// Unsafely create and add the instance to this module. Only valid before
+   /// finalization: buildContext() caches the instance vectors' buffers, which a
+   /// later push_back may reallocate.
+@@ -785,6 +801,7 @@ protected:
    /// Defined types.
    std::vector<const AST::SubType *> Types;
    std::vector<std::unique_ptr<const AST::SubType>> OwnedTypes;
@@ -248,16 +261,17 @@ index f35a34c20..20af900a8 100644
    /// Owned instances in this module.
    std::vector<std::unique_ptr<FunctionInstance>> OwnedFuncInsts;
 diff --git a/lib/executor/engine/controlInstr.cpp b/lib/executor/engine/controlInstr.cpp
-index dda5c35fb..e5ec0e4ee 100644
+index a23515b57..26a7a9c3a 100644
 --- a/lib/executor/engine/controlInstr.cpp
 +++ b/lib/executor/engine/controlInstr.cpp
-@@ -8,6 +8,35 @@
+@@ -8,6 +8,24 @@
  namespace WasmEdge {
  namespace Executor {
  
 +bool Executor::matchCallIndirectType(
 +    const Runtime::Instance::ModuleInstance &ModInst, uint32_t TypeIdx,
-+    const Runtime::Instance::FunctionInstance &FuncInst) const noexcept {
++    const Runtime::Instance::FunctionInstance &FuncInst,
++    const RefVariant &Ref) const noexcept {
 +  const uint32_t ExpTypeId = ModInst.getCanonicalFuncTypeId(TypeIdx);
 +  const uint32_t GotTypeId = FuncInst.getCanonicalFuncTypeId();
 +  if (likely(ExpTypeId != Runtime::Instance::FunctionInstance::
@@ -268,102 +282,54 @@ index dda5c35fb..e5ec0e4ee 100644
 +    return true;
 +  }
 +
-+  const auto *ExpDefType = ModInst.unsafeGetType(TypeIdx);
-+  assuming(ExpDefType);
-+  if (FuncInst.getModule()) {
-+    return AST::TypeMatcher::matchType(ModInst.getTypeList(),
-+                                       *ExpDefType->getTypeIndex(),
-+                                       FuncInst.getModule()->getTypeList(),
-+                                       FuncInst.getTypeIndex());
-+  }
-+
-+  // Independent host module instance case. Matching the composite type
-+  // directly.
-+  return AST::TypeMatcher::matchType(
-+      ModInst.getTypeList(), ExpDefType->getCompositeType(),
-+      FuncInst.getHostFunc().getDefinedType().getCompositeType());
++  return Runtime::Matcher::matchRef(&ModInst, ValType(TypeCode::Ref, TypeIdx),
++                                    Ref);
 +}
 +
  Expect<void> Executor::runIfElseOp(Runtime::StackManager &StackMgr,
                                     const AST::Instruction &Instr,
                                     AST::InstrView::iterator &PC) noexcept {
-@@ -196,7 +225,8 @@ Expect<void> Executor::runCallIndirectOp(Runtime::StackManager &StackMgr,
+@@ -175,7 +193,8 @@ Expect<void> Executor::runCallIndirectOp(Runtime::StackManager &StackMgr,
  
    // Get function type at index x.
    const auto *ModInst = StackMgr.getModule();
--  const auto &ExpDefType = **ModInst->getType(Instr.getTargetIndex());
+-  const auto &ExpDefType = *ModInst->unsafeGetType(Instr.getTargetIndex());
 +  const uint32_t TypeIdx = Instr.getTargetIndex();
 +  const auto &ExpDefType = *ModInst->unsafeGetType(TypeIdx);
  
    // Pop the value of index from the Stack.
    const auto AddrType = TabInst->getTableType().getLimit().getAddrType();
-@@ -223,18 +253,7 @@ Expect<void> Executor::runCallIndirectOp(Runtime::StackManager &StackMgr,
+@@ -202,8 +221,7 @@ Expect<void> Executor::runCallIndirectOp(Runtime::StackManager &StackMgr,
    }
  
    // Check function type.
--  bool IsMatch = false;
--  if (FuncInst->getModule()) {
--    IsMatch = AST::TypeMatcher::matchType(
--        ModInst->getTypeList(), *ExpDefType.getTypeIndex(),
--        FuncInst->getModule()->getTypeList(), FuncInst->getTypeIndex());
--  } else {
--    // Independent host module instance case. Matching the composite type
--    // directly.
--    IsMatch = AST::TypeMatcher::matchType(
--        ModInst->getTypeList(), ExpDefType.getCompositeType(),
--        FuncInst->getHostFunc().getDefinedType().getCompositeType());
--  }
-+  const bool IsMatch = matchCallIndirectType(*ModInst, TypeIdx, *FuncInst);
-   if (!IsMatch) {
+-  if (!Runtime::Matcher::matchRef(
+-          ModInst, ValType(TypeCode::Ref, Instr.getTargetIndex()), Ref)) {
++  if (!matchCallIndirectType(*ModInst, TypeIdx, *FuncInst, Ref)) {
      auto &ExpFuncType = ExpDefType.getCompositeType().getFuncType();
      auto &GotFuncType = FuncInst->getFuncType();
+     spdlog::error(ErrCode::Value::IndirectCallTypeMismatch);
 diff --git a/lib/executor/engine/proxy.cpp b/lib/executor/engine/proxy.cpp
-index 8fba0a4f0..13d0dbe30 100644
+index 6515f8d55..a52021355 100644
 --- a/lib/executor/engine/proxy.cpp
 +++ b/lib/executor/engine/proxy.cpp
-@@ -164,21 +164,9 @@ Expect<void> Executor::proxyCallIndirect(Runtime::StackManager &StackMgr,
+@@ -189,8 +189,7 @@ Executor::proxyCallIndirect(Runtime::StackManager &StackMgr,
  
-   const auto *ModInst = StackMgr.getModule();
-   assuming(ModInst);
--  const auto &ExpDefType = **ModInst->getType(FuncTypeIdx);
-   const auto *FuncInst = retrieveFuncRef(*Ref);
-   assuming(FuncInst);
--  bool IsMatch = false;
--  if (FuncInst->getModule()) {
--    IsMatch = AST::TypeMatcher::matchType(
--        ModInst->getTypeList(), *ExpDefType.getTypeIndex(),
--        FuncInst->getModule()->getTypeList(), FuncInst->getTypeIndex());
--  } else {
--    // Independent host module instance case. Matching the composite type
--    // directly.
--    IsMatch = AST::TypeMatcher::matchType(
--        ModInst->getTypeList(), ExpDefType.getCompositeType(),
--        FuncInst->getHostFunc().getDefinedType().getCompositeType());
--  }
-+  const bool IsMatch = matchCallIndirectType(*ModInst, FuncTypeIdx, *FuncInst);
-   if (!IsMatch) {
+   EXPECTED_TRY(checkLazyCompilation(FuncInst));
+ 
+-  if (!Runtime::Matcher::matchRef(ModInst, ValType(TypeCode::Ref, FuncTypeIdx),
+-                                  *Ref)) {
++  if (!matchCallIndirectType(*ModInst, FuncTypeIdx, *FuncInst, *Ref)) {
      return Unexpect(ErrCode::Value::IndirectCallTypeMismatch);
    }
-@@ -622,21 +610,9 @@ Expect<void *> Executor::proxyTableGetFuncSymbol(
  
-   const auto *ModInst = StackMgr.getModule();
-   assuming(ModInst);
--  const auto &ExpDefType = **ModInst->getType(FuncTypeIdx);
-   const auto *FuncInst = retrieveFuncRef(*Ref);
-   assuming(FuncInst);
--  bool IsMatch = false;
--  if (FuncInst->getModule()) {
--    IsMatch = AST::TypeMatcher::matchType(
--        ModInst->getTypeList(), *ExpDefType.getTypeIndex(),
--        FuncInst->getModule()->getTypeList(), FuncInst->getTypeIndex());
--  } else {
--    // Independent host module instance case. Matching the composite type
--    // directly.
--    IsMatch = AST::TypeMatcher::matchType(
--        ModInst->getTypeList(), ExpDefType.getCompositeType(),
--        FuncInst->getHostFunc().getDefinedType().getCompositeType());
--  }
-+  const bool IsMatch = matchCallIndirectType(*ModInst, FuncTypeIdx, *FuncInst);
-   if (!IsMatch) {
+@@ -571,8 +570,7 @@ Expect<void *> Executor::proxyTableGetFuncSymbol(
+   // Check the function type; the same module and type index need no matching.
+   if ((FuncInst->getModule() != ModInst ||
+        FuncInst->getTypeIndex() != FuncTypeIdx) &&
+-      !Runtime::Matcher::matchRef(ModInst, ValType(TypeCode::Ref, FuncTypeIdx),
+-                                  *Ref)) {
++      !matchCallIndirectType(*ModInst, FuncTypeIdx, *FuncInst, *Ref)) {
      return Unexpect(ErrCode::Value::IndirectCallTypeMismatch);
    }
+ 

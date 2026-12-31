@@ -1,4 +1,4 @@
-From 87213a175a34874cc7cd88e57c73013ffba45980 Mon Sep 17 00:00:00 2001
+From ec9e8f163eb7e3e6b7b95a8fb1e6a23ccdce44cc Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:29:01 -0700
 Subject: wasmedge local get stack duplicate fast path
@@ -11,7 +11,7 @@ sweep in stackmgr.h.
  2 files changed, 15 insertions(+), 1 deletion(-)
 
 diff --git a/include/runtime/stackmgr.h b/include/runtime/stackmgr.h
-index 0adf0d962..d80af7f00 100644
+index 9765981d9..72294df7b 100644
 --- a/include/runtime/stackmgr.h
 +++ b/include/runtime/stackmgr.h
 @@ -16,7 +16,9 @@
@@ -24,7 +24,7 @@ index 0adf0d962..d80af7f00 100644
  #include <vector>
  
  namespace WasmEdge {
-@@ -79,6 +81,18 @@ public:
+@@ -81,6 +83,18 @@ public:
      ValueStack.push_back(std::forward<T>(Val));
    }
  
@@ -44,7 +44,7 @@ index 0adf0d962..d80af7f00 100644
    void pushValVec(const std::vector<Value> &ValVec) {
      ValueStack.insert(ValueStack.end(), ValVec.begin(), ValVec.end());
 diff --git a/lib/executor/engine/variableInstr.cpp b/lib/executor/engine/variableInstr.cpp
-index cb0c25cd4..ae4fc91e8 100644
+index 8948cc618..976ac60e3 100644
 --- a/lib/executor/engine/variableInstr.cpp
 +++ b/lib/executor/engine/variableInstr.cpp
 @@ -253,7 +253,7 @@ Expect<void> Executor::runLocalGetLocalGetI32StoreOp(

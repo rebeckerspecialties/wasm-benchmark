@@ -42,18 +42,19 @@ Pick this up cold without re-deriving state:
 
   | runtime | pin | carried patches |
   |---|---|---|
-  | Pulley | wasmtime v49.0.0 + 9 commits, fork branch `pulley-bench-stack-v49` (`0d9aebd66d`) | fork commits (no patch files) |
-  | WAMR | upstream `main` `b70d708d` (2026-09-21, WAMR-2.4.1-364) | `patches/wasm-micro-runtime/0001-0012` |
-  | wasm3 | v0.9.0 `0cd38327` | none |
-  | WasmEdge | 0.17.2-rc.3 `16ea4c45` | `patches/wasmedge/` (27) |
-  | zwasm | v2.7.0 `d09d9248` | `patches/zwasm/0001-0002` |
-  | wasmz | v0.1.4 `0796998b` | `patches/wasmz/0002` |
-  | tinywasm | `next` `a0ea681` (2026-09-27, with #75; git dependency) | none |
+  | Pulley | wasmtime v52.0.1 + 9 commits, fork branch `pulley-bench-stack-v52` | fork commits, `patches/wasmtime/0001` |
+  | WAMR | upstream `main` `e2666d71` (2026-12-21) | `patches/wasm-micro-runtime/0001-0013` |
+  | wasm3 | v0.9.1-beta.1 `ac3c1dd` | none (built with `-Dd_m3GuardedMemory=0`) |
+  | WasmEdge | 0.19.0 `a539f34e` | `patches/wasmedge/` (26) |
+  | zwasm | v2.12.2 `f44303465` | `patches/zwasm/0001-0002` |
+  | wasmz | v0.2.1 | `patches/wasmz/0002` |
+  | tinywasm | `next` `536bc55` (2026-12-28; git dependency) | none |
   | femtovg (E2E guest + host) | fork branch `wire-renderer` `074050a` on upstream master 0.27.0 | fork commits |
 
-- **WAMR on `main`, not the release**: WAMR-2.4.5 sits on
-  `release/2.4.x` (cut from 2.4.1, 2025-07), lacks 364 main-line commits,
-  and none of our patches apply to it. The WAMR fork branches remain the
+- **WAMR on `main`, not the release**: WAMR-2.4.6 (2026-11) sits on
+  `release/2.4.x`, 428 commits behind `main`, and none of our patches
+  apply to it. 0013 brings the relaxed-SIMD patches up to the head of
+  upstream #4950. The WAMR fork branches remain the
   authoritative copies of the patch series (PR #3 relaxed SIMD =
   upstream #4950, PR #4 PROT_NONE linear memory).
 - **WASIp2 / component-model WAMR work (2026-06-14)** — a SEPARATE
@@ -82,6 +83,29 @@ Pick this up cold without re-deriving state:
     `wasm-micro-runtime/product-mini/platforms/darwin/build/`, then
     rebuild the host CLI (rerun-if-changed relinks). Remove the
     `wasm_c_api.c.o` member first (see *WAMR* below) or zwasm crashes.
+- **WAMR tail calls (2026-11-16)** — upstream
+  [wasm-micro-runtime/wasm-micro-runtime#5209](https://github.com/wasm-micro-runtime/wasm-micro-runtime/pull/5209)
+  (fork PR #29 runs the same branch against an untouched copy of upstream
+  main, `base/upstream-main-*`, as a CI control). Branch `tail-calls`, worktree
+  `~/src/wamr-worktrees/tc2`, on upstream main, not on the harness pin. Fast
+  interpreter: tail-call arguments copied cell by cell without a heap buffer,
+  frame kept for a self tail call; AOT: `musttail` when the callee has the
+  caller's prototype (x86-64, x86-32, aarch64, arm).
+  - Measured (fast interpreter, cycles per call against main): tail-call FSM
+    −43 % (A10X), −34 / −31 % (A12 E / P), −37 / −25 % (A14 E / P), −43 % (M4 E);
+    self tail call −50 to −72 %. M33 and ESP32 HTTP guest: same peak memory,
+    wasm stack 596 → 508 B when the guest is built with `-mtail-call`.
+  - `wasm_interp_call_func_bytecode` sits on a register-allocation knife edge:
+    an edit anywhere in it moved other opcodes by ±1–3 % (clang, arm64). The
+    form in the PR keeps 466 of 473 handlers byte-identical; check an edit there by
+    diffing the handlers (disassembly split at `br`, registers normalized), not
+    with a benchmark. An x86-64 clang build lands in a different allocation
+    whatever the spelling (−3 to +3 % under Rosetta).
+  - On the A12's efficiency cores the unchanged interpreter moves by +11 to
+    +21 % cycles on single rows when it is shifted by 28–48 bytes: compare
+    instructions there.
+  - The harness still builds its pin with `patches/wasm-micro-runtime/0001-0012`;
+    the change applies to it (same handlers), but is not in the patch series.
 - **tinywasm contributions**: a three-PR stack, merged upstream on
   2026-09-24 (squash-merged into `next`):
   [explodingcamera/tinywasm#57](https://github.com/explodingcamera/tinywasm/pull/57)
@@ -253,7 +277,7 @@ Pick this up cold without re-deriving state:
   - WasmEdge 0.17.2-rc.3 and wasmz never collect GC structs either (the
     gc_trees heap grows ~15 MB / ~4.8 MB per call); Pulley (DRC) and
     tinywasm stay flat.
-  - `--cfg=pulley_tail_calls` is still opt-in upstream in v49 (same three
+  - `--cfg=pulley_tail_calls` is still opt-in upstream in v52 (same three
     dispatch modes in `pulley/src/interp.rs`), so it stays.
 - **Open fork PRs** (state checked 2026-09-26):
   - [`rebeckerspecialties/wasmtime#2`](https://github.com/rebeckerspecialties/wasmtime/pull/2) — table-mutability tracking (open; `#4`, the phase 1–4 fusion PR, is closed)
@@ -294,7 +318,7 @@ a WASI 0.3 component-model async benchmark and a femtovg-to-wasm E2E
 rendered by a Metal host, and the three measurement passes were rerun.
 See the report for numbers.
 
-The Pulley stack carried on v49 is the July **soundness-fixed split** of
+The Pulley stack carried on v52 (v49 until 2026-12) is the July **soundness-fixed split** of
 PR #2 plus phase 4 of the fusion work: per-table mutability tracking, the
 constant table bound, the signature-check and null-check elisions on
 immutable funcref tables, the `call_indirect{1,2,3,4}` arg-bundling ops,
@@ -317,28 +341,32 @@ bundling cut vtable_bi −7.68 % on Watch SE2. See
 
 | Toolchain | Use for | rustc |
 |---|---|---|
-| **`nightly-2026-07-05`** (`NIGHTLY_TC` in `scripts/build-lib.sh`) | every harness build: the device libs (`-Z build-std` for arm64_32-apple-watchos / tvOS), the host CLIs (`scripts/build-host-cli.sh`), and the CM-tools wasmtime CLI. Needed for `--cfg=pulley_tail_calls` and tinywasm's `nightly-tail-calls` | `1.98.0-nightly (c397dae80)`, LLVM 22.1.8 |
-| **`1.98`** (`STABLE_TC`) | non-dispatch-sensitive tooling | `1.98.0 (88d9e12ae 2026-08-18)` |
+| **`nightly-2026-12-14`** (`NIGHTLY_TC` in `scripts/build-lib.sh`) | every harness build: the device libs (`-Z build-std` for arm64_32-apple-watchos / tvOS), the host CLIs (`scripts/build-host-cli.sh`), and the CM-tools wasmtime CLI. Needed for `--cfg=pulley_tail_calls` and tinywasm's `nightly` feature (tail calls, `rust-preserve-none`, abort-immediate) | `1.102.0-nightly (995a63205 2026-12-14)`, LLVM 23.1.7 |
+| **`1.100`** (`STABLE_TC`) | non-dispatch-sensitive tooling | |
 | **`1.93.1`** | wasm32 guest builds: `build-workloads.sh`, `build-femtovg-guest.sh`, `build-cm-async-bench.sh`. 1.98's rust-lld cannot load its `libLLVM.dylib` on this host, so wasm links abort | `1.93.1 (01f6ddf75 2026-02-11)` |
-| `1.94.1` | the machine default on PATH (no harness build uses it) | |
+| `1.100.0` | the machine default on PATH (no harness build uses it) | |
 
-Minimums that forced the re-pin: wasmtime v49 needs rustc ≥ 1.96 and
-tinywasm 0.11 needs ≥ 1.98. Zig **0.16.0** builds zwasm and wasmz.
-Xcode **27.0** (27A266a), Apple clang 21.0.0.
+Minimums that forced the re-pin (2026-12): tinywasm's `next` needs
+rustc ≥ 1.101 (wasmtime v52: ≥ 1.98). Zig **0.17.1** builds zwasm and
+wasmz (both declare it as their minimum). The `explicit_tail_calls`
+feature gate in Pulley's `lib.rs` draws an `unused_features` warning on
+this nightly, but `become` is still used (removing the gate fails the
+build).
+Xcode **27.3** (27C47), Apple clang 21.0.0.
 
 **Cross-language LTO is no longer possible.** Every Rust ≥ 1.95 ships
-LLVM 22, and Xcode 27's libLTO (LLVM 21) rejects its bitcode ("Unknown
+LLVM 22 or newer (the pinned nightly: 23), and Xcode 27's libLTO (LLVM 21) rejects its bitcode ("Unknown
 attribute kind (105) (Producer: 'LLVM22.1.8-rust-1.98.0-nightly' Reader:
 'LLVM APPLE_1_2100.3.34.2_0')"). `build-lib.sh` therefore drops
 `-C linker-plugin-lto -C embed-bitcode=yes` and builds native objects
 with Rust-side fat LTO across all Rust crates
 (`CARGO_PROFILE_RELEASE_LTO=fat`, `CODEGEN_UNITS=1`). The only way back
 to cross-language LTO would be a Rust whose LLVM major matches Xcode's
-(≤ 1.94 for LLVM 21), which cannot build wasmtime v49 or tinywasm 0.11.
+(≤ 1.94 for LLVM 21), which cannot build wasmtime v52 or tinywasm's `next`.
 
 **Footgun**: `rustup run nightly` resolves to a newer floating nightly.
-Always name the dated one (`rustup run nightly-2026-07-05`, or the
-scripts' `NIGHTLY_TC`). The PATH `rustc` is 1.94.1, so `rustc +x` does
+Always name the dated one (`rustup run nightly-2026-12-14`, or the
+scripts' `NIGHTLY_TC`). The PATH `rustc` is 1.100.0, so `rustc +x` does
 not switch toolchains here; use `rustup run`.
 
 **Rustup targets**: `aarch64-apple-darwin`, `aarch64-apple-ios`,
@@ -352,7 +380,7 @@ and `aarch64-apple-visionos` (and their `-sim` twins) are Tier 3:
 ## Pulley dispatch loop selection (critical for perf)
 
 Pulley ships three dispatch loop implementations in
-`wasmtime/pulley/src/interp/` (unchanged in v49):
+`wasmtime/pulley/src/interp/` (unchanged through v52):
 
 | mode | flag | safety | use |
 |---|---|---|---|
@@ -369,6 +397,12 @@ decision in the project. Don't change it without re-measuring across
 all three E-core platforms. tinywasm's `nightly-tail-calls` (its own
 `become` loop) is enabled with it through the `nightly-dispatch` cargo
 feature.
+
+tinywasm's `build.rs` probes the compiler for those features. Under
+`-Z build-std` the target has no prebuilt `core`, every probe fails and
+tinywasm silently falls back to its match loop, so `build-lib.sh` passes
+the probe's cfgs itself and checks the library for the `dispatch_become`
+handlers.
 
 ## Repo layout
 
@@ -400,13 +434,13 @@ docs/                    project docs and reports
 patches/                 out-of-tree patch series per runtime
 # --- submodules ---
 wasmtime/                rebeckerspecialties/wasmtime, branch
-                         pulley-bench-stack-v49. Only wasmtime/target/ is
+                         pulley-bench-stack-v52. Only wasmtime/target/ is
                          gitignored.
-wasm-micro-runtime/      upstream main b70d708d; patches applied at build
-wasm3/                   v0.9.0
-WasmEdge/                0.17.2-rc.3; patches applied at build
-zwasm/                   v2.7.0; patches applied at build
-wasmz/                   v0.1.4; patches applied at build
+wasm-micro-runtime/      upstream main e2666d71; patches applied at build
+wasm3/                   v0.9.1-beta.1
+WasmEdge/                0.19.0; patches applied at build
+zwasm/                   v2.12.2; patches applied at build
+wasmz/                   v0.2.1; patches applied at build
 femtovg/                 rebeckerspecialties/femtovg, branch wire-renderer
                          (path dependency of benchmark-core and of the
                          guest — must be initialized even though the
@@ -823,7 +857,7 @@ dispatch QoS:
 ## wasmtime submodule
 
 `./wasmtime/` points at `rebeckerspecialties/wasmtime`, branch
-`pulley-bench-stack-v49`: upstream v49.0.0 plus nine commits,
+`pulley-bench-stack-v52`: upstream v52.0.1 plus nine commits,
 cherry-picked from the July soundness-fixed split of PR #2 and the
 phase-4 fusion:
 
@@ -837,9 +871,16 @@ phase-4 fusion:
   tests: runtime coverage for call_indirectN arg bundling
   config: add LEGACY_EXCEPTIONS to known-features list
 
-Gates on v49: disas 2590/2590, wasmtime-environ table_mutability 16/16
-under two feature sets, wast 1382/1382 (CraneliftNative + Winch) and
-691/691 with CraneliftPulley. Pulley cannot compile legacy EH (`try`:
+Gates on v52.0.1 (2026-12-28): disas 2650/2650 (the expectations the
+carried commits touch re-blessed in one trailing commit),
+wasmtime-environ table_mutability 16/16 (`--features compile,gc` and
+`compile,parallel`); wast not rerun. On v49: disas 2590/2590, wast
+1382/1382 (CraneliftNative + Winch) and 691/691 with CraneliftPulley.
+Running `cargo test --test disas` here needs
+`DYLD_FALLBACK_LIBRARY_PATH=~/.rustup/toolchains/<tc>/lib` (the
+toolchains' rust-objcopy / rust-lld look for `libLLVM.dylib` under
+`lib/rustlib/<host>/lib`, where it is missing), the toolchain's
+`wasm32-wasip1` / `wasm32-wasip2` targets, and ~17 GB of target dir. Pulley cannot compile legacy EH (`try`:
 "Unsupported feature: operator Try"), and the harness engine leaves
 legacy exceptions off, so the legacy-EH row is N/A on Pulley; exnref
 (`try_table`) works. The older branches
@@ -865,33 +906,56 @@ forward-apply each patch in the series, skipping any that are already
 applied. **Never drop a patch silently**: a patch that is upstream gets
 retired in a commit that says where it landed.
 
-Current series (2026-09):
+Current series (2026-12):
 
-  * `wasm-micro-runtime/0001-0012` on upstream main `b70d708d`:
+  * `wasmtime/0001` (applied by `build-lib.sh`): no native signal handlers
+    on tvOS and watchOS. Their SDKs prohibit `sigaltstack`, and libc
+    0.2.190, the oldest version wasmtime 52 accepts, stopped declaring it
+    there. Retire it when the fork branch has the change.
+  * `wasm-micro-runtime/0001-0013` on upstream main `e2666d71`:
     0001-0010 relaxed SIMD (fork PR #3 = upstream #4950), 0011-0012
     opt-in PROT_NONE linear-memory reservation (fork PR #4), generated
-    from the fork branches. The legacy-EH series that used to come
-    first (0001-0017, fork PRs #1 and #2) was retired on 2026-09-26.
-  * `wasmedge/` (27: 0001-0003, 0006-0029) on 0.17.2-rc.3 — Apple-mobile
+    from the fork branches; 0013 brings relaxed SIMD up to the head of
+    #4950 (saturating relaxed truncations, unsupported running modes
+    rejected in unsupported_combination.cmake). The legacy-EH series
+    that used to come first (0001-0017, fork PRs #1 and #2) was retired
+    on 2026-09-26.
+  * `wasmedge/` (26: 0001-0002, 0006-0029) on 0.19.0 — Apple-mobile
     guarded-memory fallbacks, interpreter super-instructions, arm64_32
-    fixes. 0005 retired (upstream). 0006, 0009, 0011, 0012, 0014-0016,
-    0023, 0024 were rebased; each patch's message records its conflict
-    resolution (0023's cached-default-locals fast path now only covers
-    functions whose locals are all numeric). 0029 compiles out
-    `WasmEdge::Fault`'s fatal-signal handlers on watchOS, which kills
-    any app that installs one ("sigaction on fatal signals is not
-    supported"): the Apple Watch Series 10 app crashed at WasmEdge's
-    first row without it.
+    fixes. 0005 retired (upstream); 0003 (optional plugin autoload)
+    retired on 0.19.0 because upstream #5405 (`dbc5d5b7f`) removed the
+    mock plugin modules it gated, which also cut 0002 down to the option
+    and its `WasmEdge_PluginInitWASINN` gate. Each patch's message
+    records its conflict resolutions ("Rebased onto 0.19.0: ..."; 0023's
+    cached-default-locals fast path only covers functions whose locals
+    are all numeric). 0029 compiles out `WasmEdge::Fault`'s fatal-signal
+    handlers on watchOS, which kills any app that installs one
+    ("sigaction on fatal signals is not supported"): the Apple Watch
+    Series 10 app crashed at WasmEdge's first row without it.
+    `build-wasmedge.sh` sets `-DWASMEDGE_BUILD_WAT=OFF` (0.19.0's
+    text-format loader clones tree-sitter at configure time) and drops
+    the archive's `wasm_c.cpp.o` (293 standard `wasm_*` symbols that
+    zwasm exports too).
   * `zwasm/0001` compiles the JIT out of the C API when
-    `-Dengine=interp` (upstream v2.7.0 only reads the flag for the CLI's
-    `--version`, so libzwasm.a otherwise carries the JIT and imports
-    `pthread_jit_write_protect_np`); `zwasm/0002` restores the
-    arm64_32-apple-watchos ILP32 static-lib build (upstream has no CI
-    job for it). The old arm64_32 patch landed upstream as zwasm#98.
-  * `wasmz/0002` arm64_32-apple-watchos support, reworked for v0.1.4.
-    The Zig 0.16 port (old 0001) landed upstream as wasmz#3.
+    `-Dengine=interp` (upstream v2.12.2 still reads the flag only for
+    the CLI's `--version`; a stock interp build is 21.3 MB with ~5,600
+    JIT symbols and imports `pthread_jit_write_protect_np`, 6.3 MB and
+    none with the patch); `zwasm/0002` restores the
+    arm64_32-apple-watchos ILP32 static-lib build (Zig 0.17.1 still
+    cannot compile `std.Io.Threaded` for ILP32). The old arm64_32 patch
+    landed upstream as zwasm#98.
+  * `wasmz/0002` arm64_32-apple-watchos support, reworked for v0.2.1:
+    it extends upstream's freestanding gates (v0.1.8, `ebee04f`) to
+    32-bit-pointer Darwin, so the watch slice leaves out the WASI and
+    component C APIs. The static lib is no longer `single_threaded` (the
+    old patch set it on every target; 2026-09's wasmz numbers used
+    non-atomic reference counts). The Zig 0.16 port (old 0001) landed
+    upstream as wasmz#3.
   * wasm3: none — the v128-as-opaque-slot patch is upstream (wasm3#559,
-    in v0.9.0).
+    in v0.9.0). v0.9.1 turns guard-page memories on for 64-bit POSIX
+    (8 GiB reservations and SIGSEGV/SIGBUS handlers); `build-wasm3.sh`
+    builds with `-Dd_m3GuardedMemory=0`, so wasm3 keeps its bounds
+    checks like Pulley and WAMR.
   * `pulley-fusion-*` — historical exports of the 2026-05 fork branches
     (not applied by any build).
 
@@ -904,7 +968,7 @@ All seven are built interpreter-only; exact flags:
 
 1. **Pulley** — see *wasmtime submodule*. RUSTFLAGS
    `--cfg=pulley_tail_calls` plus the platform's `-C target-cpu` /
-   `-Z tune-cpu` (`scripts/cpu-flags.sh`), nightly-2026-07-05,
+   `-Z tune-cpu` (`scripts/cpu-flags.sh`), nightly-2026-12-14,
    fat LTO, one codegen unit. Cranelift runs at load time as a compiler
    to Pulley *bytecode* (data, not executable pages).
 2. **WAMR** fast-interp (`wasm-micro-runtime/`, `libiwasm.a`) — cmake
@@ -924,12 +988,15 @@ All seven are built interpreter-only; exact flags:
    standard `wasm_*` names and the linker otherwise binds zwasm's calls
    to WAMR's (SIGBUS on macOS, `bh_vector_destroy` crash on iOS); a weak
    no-op `wasm_trap_delete` keeps WAMR-only links resolving.
-3. **wasm3** v0.9.0 (`libm3.a`) — `-O3 -std=c99 -DNDEBUG
-   -fno-exceptions`, no WASI sources, plus v0.9's `m3_validate.c`. No
-   SIMD (v128 locals parse, v128 ops don't), no exceptions, no GC, one
-   memory: the SIMD-canonical rows are N/A and the `[scalar build]`
-   twins are its comparison rows.
-4. **WasmEdge** 0.17.2-rc.3 (`libwasmedge.a`) — the incumbent production
+3. **wasm3** v0.9.1-beta.1 (`libm3.a`) — `-O3 -std=c99 -DNDEBUG
+   -fno-exceptions -Dd_m3GuardedMemory=0`, no WASI sources, plus v0.9's
+   `m3_validate.c`. v0.9.1 adds exceptions (exnref), memory64, multiple
+   memories, op fusion and `preserve_none` dispatch; still no SIMD (v128
+   locals parse, v128 ops don't) and no GC: the SIMD-canonical rows are
+   N/A and the `[scalar build]` twins are its comparison rows. Host
+   functions find their caller's memory through the raw call's `_mem`
+   (`m3_GetMemory` now takes a module).
+4. **WasmEdge** 0.19.0 (`libwasmedge.a`) — the incumbent production
    recipe from webgpu-caps: cmake `MinSizeRel`, `-Os -DNDEBUG
    -flto=full -fembed-bitcode`,
    `WASMEDGE_USE_LLVM=OFF`, static lib with
@@ -938,23 +1005,30 @@ All seven are built interpreter-only; exact flags:
    `(data, calling_frame, params, returns)`. On arm64_32-apple-watchos
    `WasmEdge_VMInstantiate` BRKs (an `assuming()` predicate in
    `lib/executor/instantiate/*`), so the adapter returns a clean error
-   there.
-5. **zwasm** v2.7.0 (`libzwasm.a`) — Zig 0.16.0, `-Dengine=interp
+   there (not re-checked on 0.19.0). 0.19.0 caps the interpreter stack
+   at 8 MiB and tables at 10M elements by default, and
+   `WasmEdge_ModuleInstanceAddFunction` now returns a result.
+5. **zwasm** v2.12.2 (`libzwasm.a`) — Zig 0.17.1, `-Dengine=interp
    -Doptimize=ReleaseFast` (`-Dwasm=3.0`, `-Dwasi=p2` defaults) plus
-   `patches/zwasm/0001` (no JIT in the library: 17.6 MB → 5.1 MB, 0
+   `patches/zwasm/0001` (no JIT in the library: 21.3 MB → 6.3 MB, 0
    JIT-named symbols). The adapter creates every instance with
    `zwasm_instance_new_ex(.., ZWASM_ENGINE_INTERP)` and fails if the
-   resolved engine is not the interpreter. No interpreter SIMD-128 (v128
-   ops trap `unreachable`). Needs an 8 MiB-stack thread and a weak
-   `_dyld_get_image_header_containing_address` stub on iOS/tvOS/watchOS.
+   resolved engine is not the interpreter. No interpreter SIMD-128 (since
+   v2.12 a module with v128 ops fails to instantiate). Needs an 8
+   MiB-stack thread; the weak `_dyld_get_image_header_containing_address`
+   stub is no longer referenced by the Zig 0.17 builds.
    Its P3 CLI waits for stdin EOF: run it with `</dev/null`.
-6. **wasmz** v0.1.4 (`libwasmz.a`) — Zig 0.16.0, `-Doptimize=ReleaseFast`,
-   `zig build static-lib`. No JIT/AOT tier exists. 8 MiB-stack thread,
-   same dyld stub.
-7. **tinywasm** `next` `a0ea681` — git, `default-features = false`,
-   features `std`, `parser`, `validate` (its `archive` serializer off),
-   `nightly-tail-calls` via `nightly-dispatch`. No native codegen at all
-   (`#![forbid(unsafe_code)]` outside opt-in x86 intrinsics).
+6. **wasmz** v0.2.1 (`libwasmz.a`) — Zig 0.17.1, `-Doptimize=ReleaseFast`,
+   `zig build static-lib`. No JIT/AOT tier exists. 8 MiB-stack thread.
+   v0.2 validates modules by default (`wasmz_engine_new`) and copies the
+   module bytes.
+7. **tinywasm** `next` `536bc55` — git, `default-features = false`,
+   features `std`, `parser`, `validate`, `simd-intrinsics` (its
+   `archive` serializer off), plus `nightly` (tail-call dispatch,
+   `rust-preserve-none` handlers on 64-bit targets, abort-immediate) via
+   `nightly-dispatch`: upstream's default feature set minus `archive`,
+   `debug`, `parallel-parser` and `state`. No native codegen at all
+   (safe Rust outside its SIMD intrinsics).
 
 Feature support in the shipped builds (smoke modules,
 `scripts/feature-matrix.sh`, evidence in
@@ -965,7 +1039,9 @@ references on Pulley, WasmEdge, zwasm, wasmz, tinywasm; multi-memory on
 Pulley, WasmEdge, zwasm, tinywasm; exnref on Pulley, WasmEdge, zwasm,
 tinywasm (wasmz: basic `try_table` only); legacy EH on wasmz;
 component model / WASI 0.3 async on wasmtime-Pulley and zwasm only (both
-through their CLIs; the WAMR cm_wasip2 lineage is WASIp2-only).
+through their CLIs; the WAMR cm_wasip2 lineage is WASIp2-only). After
+the 2026-12 runtime bump (feature matrix not rerun), wasm3 v0.9.1 also
+runs the memory64, multi-memory and exnref benchmark rows.
 
 The femtovg E2E ([docs/femtovg-e2e-abi.md](docs/femtovg-e2e-abi.md)):
 the wasm guest does femtovg's CPU work per frame and a native host

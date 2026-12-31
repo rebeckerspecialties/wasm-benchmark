@@ -27,6 +27,9 @@ WHICH="${1:-macos}"
 # Common cmake defines for the App-Store-eligible static-lib build.
 # Matches `webgpu-caps`'s proven combo: USE_LLVM=OFF (pure interp),
 # STATIC_LIB=ON (a single .a archive), no plugins, no tools, no tests.
+# BUILD_WAT=OFF: 0.19.0 adds a WAT/WAST text loader (default ON) that a
+# static-lib build makes by cloning tree-sitter at configure time; the
+# harness only loads binary modules.
 COMMON_DEFS=(
   -DCMAKE_BUILD_TYPE=MinSizeRel
   -DCMAKE_OSX_ARCHITECTURES=arm64
@@ -38,7 +41,7 @@ COMMON_DEFS=(
   -DWASMEDGE_BUILD_TESTS=OFF
   -DWASMEDGE_BUILD_EXAMPLE=OFF
   -DWASMEDGE_ENABLE_WASI_NN_AUTOLOAD=OFF
-  -DWASMEDGE_ENABLE_OPTIONAL_PLUGIN_AUTOLOAD=OFF
+  -DWASMEDGE_BUILD_WAT=OFF
   -DWASMEDGE_PLUGIN_WASI_NN_GGML_LLAMA_NATIVE=OFF
   -DWASMEDGE_PLUGIN_WASI_NN_GGML_LLAMA_METAL=OFF
   -DWASMEDGE_PLUGIN_WASI_NN_WHISPER_METAL=OFF
@@ -121,6 +124,13 @@ build_target() {
   # adapter to link against.
   cmake --build "${DIR}" -j8
   cp "${DIR}/lib/api/libwasmedge.a" "${DIR}/libwasmedge.a"
+  # Since 0.19.0 the archive also carries the standard wasm-c-api layer
+  # (wasm_c.cpp.o: 293 wasm_* symbols), the names zwasm's libzwasm.a
+  # exports too; the linker would bind zwasm's calls to whichever member it
+  # meets first (see build-wamr.sh, which drops WAMR's copy for the same
+  # reason). Nothing else in the archive references it, and the harness
+  # drives WasmEdge through WasmEdge_* only.
+  ar d "${DIR}/libwasmedge.a" wasm_c.cpp.o 2>/dev/null || true
   ls -la "${DIR}/libwasmedge.a"
 }
 

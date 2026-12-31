@@ -2,12 +2,15 @@
 # Build wasmz (`libwasmz.a`) for one Apple target — pure interpreter,
 # App-Store-eligible (wasmz has no JIT or AOT tier).
 #
-# Upstream wasmz moved to Zig 0.16 in v0.1.x (our port, wasmz#3), so the
-# only patch left is patches/wasmz/0002: arm64_32-apple-watchos
-# (aarch64-watchos-ilp32) support, which keeps std.Io.Threaded (it does
-# not compile under ILP32 on Zig 0.16) out of the static library.
+# Upstream wasmz builds with Zig 0.17.1 since v0.1.6 (the Zig 0.16 port,
+# our wasmz#3, is upstream too), so the only patch left is
+# patches/wasmz/0002: arm64_32-apple-watchos (aarch64-watchos-ilp32)
+# support, which keeps std.Io.Threaded (it does not compile for
+# 32-bit-pointer Darwin) out of the static library.
 #
-# Build flags: -Doptimize=ReleaseFast, `zig build static-lib`.
+# Build flags: -Doptimize=ReleaseFast, `zig build static-lib` (the
+# all-in-one C API, src/capi.zig: engine + WASI; v0.2.x also ships the
+# split engine-static / wasi-lib libraries, which the harness does not use).
 #
 # Output: wasmz/build-<triple>/libwasmz.a
 #
@@ -20,7 +23,8 @@ WMZ="${ROOT}/wasmz"
 PATCH_DIR="${ROOT}/patches/wasmz"
 WHICH="${1:-macos}"
 
-# Pinned Zig version. Patched wasmz tracks Zig 0.16.x.
+# Pinned Zig version. wasmz's build.zig.zon declares
+# `minimum_zig_version = "0.17.1"`.
 ZIG="${WASMZ_ZIG:-/opt/homebrew/bin/zig}"
 
 # Reset to pinned HEAD then apply the wasmz patch series. Without
@@ -46,16 +50,18 @@ build_target() {
       -Dtarget="${ZIG_TARGET}" \
       ${EXTRA} )
   mkdir -p "${DIR}"
-  # Zig 0.16's static-lib step is broken on aarch64-watchos-ilp32 — it
-  # generates the .o but doesn't pack it into the .a, leaving an empty
-  # archive (88 bytes, only the SYMDEF). Re-pack from the cache if that
-  # happens. Harmless on targets where the .a is already populated.
+  # Zig's static-lib step (0.16 and 0.17.1) is broken on
+  # aarch64-watchos-ilp32 — it generates the .o but doesn't pack it into
+  # the .a, leaving an empty archive (88 bytes, only the SYMDEF). Re-pack
+  # from the cache if that happens. Harmless on targets where the .a is
+  # already populated. Zig 0.16 named the object libwasmz_zcu.o, 0.17
+  # wasmz_zcu.o.
   local ZIG_A="${WMZ}/zig-out/lib/libwasmz.a"
   if [[ $(wc -c < "${ZIG_A}") -lt 1024 ]]; then
     local ZCU_O
-    ZCU_O=$(find "${WMZ}/.zig-cache/o" -name "libwasmz_zcu.o" -print -quit)
+    ZCU_O=$(find "${WMZ}/.zig-cache/o" \( -name "wasmz_zcu.o" -o -name "libwasmz_zcu.o" \) -print -quit)
     if [[ -z "${ZCU_O}" ]]; then
-      echo "wasmz: empty .a but no libwasmz_zcu.o in cache" >&2
+      echo "wasmz: empty .a but no wasmz_zcu.o in cache" >&2
       exit 1
     fi
     /usr/bin/ar rcs "${ZIG_A}" "${ZCU_O}"
@@ -68,19 +74,19 @@ build_target() {
 # shellcheck source=cpu-flags.sh
 source "${ROOT}/scripts/cpu-flags.sh"
 
-# Apple-target triples for Zig 0.16. Zig accepts native-style `arch-os`;
+# Apple-target triples for Zig 0.17. Zig accepts native-style `arch-os`;
 # for the static-lib output we don't need to pass an SDK explicitly
 # (Zig vendors its own libSystem TBD stubs for the apple targets).
 build_macos()       { build_target "build"                            aarch64-macos; }
 build_ios()         { build_target "build-aarch64-apple-ios"          aarch64-ios "-Dcpu=${ZIG_CPU_IOS}"; }
 build_ios_sim()     { build_target "build-aarch64-apple-ios-sim"      aarch64-ios-simulator; }
-# arm64_32-apple-watchos is ILP32; the Zig 0.16 spelling is
+# arm64_32-apple-watchos is ILP32; the Zig 0.16+ spelling is
 # `aarch64-watchos-ilp32` (the older `arm64_32-` triple was removed in
-# ziglang/zig PR #20820). The static-lib build is enabled via
-# `single_threaded = true` in build.zig + a fully self-contained
-# `panic` namespace in src/capi.zig (both shipped via patch series)
-# so we never pull in std.Io.Threaded — which doesn't compile on
-# arm64_32 (32-bit `usize` vs Darwin's 64-bit syscall returns).
+# ziglang/zig PR #20820). patches/wasmz/0002 extends upstream's
+# freestanding gates in src/capi.zig to this target so we never pull in
+# std.Io.Threaded — which doesn't compile on arm64_32 (32-bit `usize`
+# vs Darwin's 64-bit syscall returns). The library carries no WASI C
+# API there.
 build_watchos()     { build_target "build-arm64_32-apple-watchos"     aarch64-watchos-ilp32 "-Dcpu=${ZIG_CPU_WATCH32}"; }
 build_watchos_sim() { build_target "build-aarch64-apple-watchos-sim"  aarch64-watchos-simulator; }
 build_tvos()        { build_target "build-aarch64-apple-tvos"         aarch64-tvos "-Dcpu=${ZIG_CPU_TVOS}"; }

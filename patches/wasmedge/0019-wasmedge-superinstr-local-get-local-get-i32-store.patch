@@ -1,8 +1,10 @@
-From bc6a1e3733e19f43b6657a5c84462d8c67fc9688 Mon Sep 17 00:00:00 2001
+From 965d4ed7371e517a45938181861c267439e36fda Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 22 Sep 2026 16:27:39 -0700
 Subject: wasmedge superinstr local get local get i32 store
 
+Rebased onto 0.19.0: Executor::getMemInstByIdx now takes the module
+instance, so the fused handler passes StackMgr.getModule().
 ---
  include/common/enum_ast.hpp           |  3 ++
  include/executor/executor.h           |  3 ++
@@ -12,7 +14,7 @@ Subject: wasmedge superinstr local get local get i32 store
  5 files changed, 87 insertions(+)
 
 diff --git a/include/common/enum_ast.hpp b/include/common/enum_ast.hpp
-index cf9e3948e..d177e50c8 100644
+index 2dd94054f..d7f629d74 100644
 --- a/include/common/enum_ast.hpp
 +++ b/include/common/enum_ast.hpp
 @@ -67,6 +67,7 @@ enum class OpCode : uint32_t {
@@ -33,10 +35,10 @@ index cf9e3948e..d177e50c8 100644
    return SpareEnumMap(Array);
  }();
 diff --git a/include/executor/executor.h b/include/executor/executor.h
-index 2a5fc3458..bd9b3a5f8 100644
+index b2faf8734..e9dc5269f 100644
 --- a/include/executor/executor.h
 +++ b/include/executor/executor.h
-@@ -606,6 +606,9 @@ private:
+@@ -545,6 +545,9 @@ private:
    Expect<void> runLocalGetI32LoadLocalTeeOp(
        Runtime::StackManager &StackMgr, const AST::Instruction &Instr,
        AST::InstrView::iterator &PC) const noexcept;
@@ -47,7 +49,7 @@ index 2a5fc3458..bd9b3a5f8 100644
                               uint32_t StackOffset) const noexcept;
    Expect<void> runLocalSetOp(Runtime::StackManager &StackMgr,
 diff --git a/lib/executor/engine/engine.cpp b/lib/executor/engine/engine.cpp
-index adf97f2d3..105963274 100644
+index 96cabb64f..43de52216 100644
 --- a/lib/executor/engine/engine.cpp
 +++ b/lib/executor/engine/engine.cpp
 @@ -26,6 +26,8 @@ uint32_t getInstructionCountUnits(OpCode Code) noexcept {
@@ -70,7 +72,7 @@ index adf97f2d3..105963274 100644
    default:
      return CostTable[uint16_t(Code)];
    }
-@@ -314,6 +320,8 @@ Expect<void> Executor::execute(Runtime::StackManager &StackMgr,
+@@ -324,6 +330,8 @@ Expect<void> Executor::execute(Runtime::StackManager &StackMgr,
        return runLocalGetI32LoadOp(StackMgr, Instr, PC);
      case OpCode::Internal__LocalGetI32LoadLocalTee:
        return runLocalGetI32LoadLocalTeeOp(StackMgr, Instr, PC);
@@ -80,7 +82,7 @@ index adf97f2d3..105963274 100644
        return runLocalGetOp(StackMgr, Instr.getStackOffset());
      case OpCode::Local__set:
 diff --git a/lib/executor/engine/variableInstr.cpp b/lib/executor/engine/variableInstr.cpp
-index e0ff80efe..da44a8cb9 100644
+index 0c66582a5..9242ac629 100644
 --- a/lib/executor/engine/variableInstr.cpp
 +++ b/lib/executor/engine/variableInstr.cpp
 @@ -136,6 +136,55 @@ Expect<void> Executor::runLocalGetI32LoadLocalTeeOp(
@@ -90,7 +92,7 @@ index e0ff80efe..da44a8cb9 100644
 +Expect<void> Executor::runLocalGetLocalGetI32StoreOp(
 +    Runtime::StackManager &StackMgr, const AST::Instruction &Instr,
 +    AST::InstrView::iterator &PC) const noexcept {
-+  auto *MemInst = getMemInstByIdx(StackMgr, Instr.getInternalArgument0());
++  auto *MemInst = getMemInstByIdx(StackMgr.getModule(), Instr.getInternalArgument0());
 +  assuming(MemInst);
 +
 +  const uint32_t PackedOffsets = Instr.getInternalArgument2();

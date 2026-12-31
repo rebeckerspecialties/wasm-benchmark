@@ -22,7 +22,7 @@
 [submodule "wasmtime"]
 	path = wasmtime
 	url = https://github.com/rebeckerspecialties/wasmtime.git
-	branch = pulley-bench-stack-v49
+	branch = pulley-bench-stack-v52
 [submodule "femtovg"]
 	path = femtovg
 	url = https://github.com/rebeckerspecialties/femtovg.git

@@ -1,8 +1,8 @@
-From bc0a52696bef99d15a3350400fe83f6e32ec1998 Mon Sep 17 00:00:00 2001
+From bb0caf7e1764607a166d2fd6478544218f5ca5ae Mon Sep 17 00:00:00 2001
 From: Matt Hargett <plaztiksyke@gmail.com>
 Date: Tue, 19 May 2026 01:14:35 -0700
-Subject: =?UTF-8?q?fast-interp:=20relaxed-SIMD=20audit=20fixes=20=E2=80=94?=
- =?UTF-8?q?=20cmake=20guards=20+=20config.h=20+=20tests/unit?=
+Subject: [PATCH 05/13] =?UTF-8?q?fast-interp:=20relaxed-SIMD=20audit=20fix?=
+ =?UTF-8?q?es=20=E2=80=94=20cmake=20guards=20+=20config.h=20+=20tests/unit?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -96,10 +96,10 @@ review to `@loganek @lum1n0us @no1wudi @TianlongLiang @yamt`.
  create mode 100644 tests/unit/relaxed-simd/relaxed_simd_test.cc
 
 diff --git a/build-scripts/config_common.cmake b/build-scripts/config_common.cmake
-index 4b3baa3a..e6ef6871 100644
+index 7e03e102..f6b66e84 100644
 --- a/build-scripts/config_common.cmake
 +++ b/build-scripts/config_common.cmake
-@@ -483,6 +483,35 @@ if (WAMR_BUILD_RELAXED_SIMD EQUAL 1)
+@@ -587,6 +587,35 @@ if (WAMR_BUILD_RELAXED_SIMD EQUAL 1)
      message (FATAL_ERROR
          "WAMR_BUILD_RELAXED_SIMD=1 requires WAMR_BUILD_SIMD=1")
    endif ()
@@ -136,10 +136,10 @@ index 4b3baa3a..e6ef6871 100644
    message ("     Relaxed SIMD enabled")
  endif ()
 diff --git a/core/config.h b/core/config.h
-index 31404deb..d44bc013 100644
+index ee16eebd..5760c2e6 100644
 --- a/core/config.h
 +++ b/core/config.h
-@@ -332,6 +332,17 @@ unless used elsewhere */
+@@ -351,6 +351,17 @@ unless used elsewhere */
  #define WASM_ENABLE_SIMDE 0
  #endif
  
@@ -158,10 +158,10 @@ index 31404deb..d44bc013 100644
  #ifndef WASM_ENABLE_GC_PERF_PROFILING
  #define WASM_ENABLE_GC_PERF_PROFILING 0
 diff --git a/core/iwasm/interpreter/wasm_interp_fast.c b/core/iwasm/interpreter/wasm_interp_fast.c
-index 5c42c879..10d559d1 100644
+index 29ab15ec..ba5a8382 100644
 --- a/core/iwasm/interpreter/wasm_interp_fast.c
 +++ b/core/iwasm/interpreter/wasm_interp_fast.c
-@@ -5934,7 +5934,7 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+@@ -5936,7 +5936,7 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
                   * When `WAMR_BUILD_RELAXED_SIMD=1` the loader widens
                   * the SIMD sub-opcode in the IR from one byte to a
                   * 2-byte little-endian uint16 (see the
@@ -170,7 +170,7 @@ index 5c42c879..10d559d1 100644
                   * `wasm_loader_prepare_bytecode`'s SIMD case), and
                   * the runtime reads two bytes here to match. When
                   * the flag is off the legacy `GET_OPCODE()` 1-byte
-@@ -7608,30 +7608,17 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+@@ -7610,30 +7610,17 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
                      }
                      case SIMD_i16x8_relaxed_q15mulr_s:
                      {
@@ -213,17 +213,17 @@ index 5c42c879..10d559d1 100644
                      }
                      case SIMD_i16x8_relaxed_dot_i8x16_i7x16_s:
 diff --git a/tests/unit/CMakeLists.txt b/tests/unit/CMakeLists.txt
-index 67ef91fb..9c3f8a12 100644
+index c8d7a4b2..6813033f 100644
 --- a/tests/unit/CMakeLists.txt
 +++ b/tests/unit/CMakeLists.txt
-@@ -129,6 +129,7 @@ set(UNIT_TEST_SUITES
-   linux-perf
-   gc
-   exception-handling
-+  relaxed-simd
-   running-modes
-   mem-alloc
- )
+@@ -141,6 +141,7 @@ add_subdirectory(linux-perf)
+ add_subdirectory(mem-alloc/base)
+ add_subdirectory(mem-alloc/gc)
+ add_subdirectory(posix-thread/base)
++add_subdirectory(relaxed-simd)
+ add_subdirectory(running-modes)
+ add_subdirectory(shared-utils)
+ add_subdirectory(table/general-32)
 diff --git a/tests/unit/relaxed-simd/CMakeLists.txt b/tests/unit/relaxed-simd/CMakeLists.txt
 new file mode 100644
 index 00000000..7c722b4d
@@ -419,3 +419,6 @@ index 00000000..6e767770
 +    wasm_runtime_deinstantiate(inst);
 +    wasm_runtime_unload(module);
 +}
+-- 
+2.98.0
+

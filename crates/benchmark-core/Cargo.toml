@@ -29,7 +29,7 @@ tos-bench = { path = "../../scripts/tos-bench", optional = true }
 # comes in through this crate's `nightly-dispatch` feature below.
 # explodingcamera/tinywasm `next`, its default branch: the 0.11.0 release on
 # crates.io predates the dispatch and operand-stack work merged there since.
-tinywasm = { git = "https://github.com/explodingcamera/tinywasm", rev = "a0ea6817adcb2338dbc986aced9cc1001efc3f7b", default-features = false, features = ["std", "parser", "validate"] }
+tinywasm = { git = "https://github.com/explodingcamera/tinywasm", rev = "536bc5539af1bdb84c1c5b17aaad1d18ebd29d55", default-features = false, features = ["std", "parser", "validate", "simd-intrinsics"] }
 # femtovg E2E host (feature `femtovg-e2e`): femtovg's wgpu renderer behind
 # its wire replayer, on a headless Metal device.
 femtovg = { path = "../../femtovg", default-features = false, features = ["wgpu", "wire"], optional = true }
@@ -45,7 +45,7 @@ pollster = { version = "0.4", optional = true }
 # as a cargo feature (tinywasm's `become`-based loop). Needs nightly, like
 # Pulley's `--cfg=pulley_tail_calls`; scripts/build-lib.sh and
 # scripts/build-host-cli.sh enable both together.
-nightly-dispatch = ["tinywasm/nightly-tail-calls"]
+nightly-dispatch = ["tinywasm/nightly"]
 # The femtovg-to-wasm E2E (docs/femtovg-e2e-abi.md): run_femtovg_e2e CLI and
 # the bench_femtovg_e2e FFI. Needs Metal (macOS / iOS).
 femtovg-e2e = ["dep:femtovg", "dep:wgpu", "dep:pollster"]

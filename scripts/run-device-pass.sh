@@ -55,6 +55,7 @@ env_json() {  # runtime [workloads] [exclude] [e2e scenes]
   local rt="$1" wl="${2:-${WORKLOADS}}" ex="${3:-}" scenes="${4:-${E2E}}" j
   j="{\"RUNTIMES\":\"${rt}\",\"BENCH_TARGET_MS\":\"${BENCH_TARGET_MS}\""
   [[ -n "${wl}" ]] && j+=",\"WORKLOADS\":\"${wl}\""
+  [[ -n "${BENCH_QOS:-}" ]] && j+=",\"BENCH_QOS\":\"${BENCH_QOS}\""
   [[ -n "${ex}" ]] && j+=",\"WORKLOADS_EXCLUDE\":\"${ex}\""
   if [[ -n "${scenes}" ]]; then
     j+=",\"FEMTOVG_E2E\":\"${scenes}\",\"FEMTOVG_FRAMES\":\"${FEMTOVG_FRAMES:-121}\""
