@@ -1,0 +1,29 @@
+Date: Thu, 31 Dec 2026 16:29:01 +0000
+Subject: [PATCH] wasmtime: no native signal handlers on tvOS and watchOS
+
+Their SDKs prohibit sigaltstack, which the signal handlers need, and libc
+stopped declaring it for them in 0.2.190, the oldest version this workspace
+accepts.
+---
+ crates/wasmtime/build.rs | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/crates/wasmtime/build.rs b/crates/wasmtime/build.rs
+index c9f709c41f..5847ff800a 100644
+--- a/crates/wasmtime/build.rs
++++ b/crates/wasmtime/build.rs
+@@ -120,6 +120,11 @@ fn is_buggy_s390x_qemu_emulation() -> bool {
+ // Keep in sync with the platforms in `src/runtime/vm/sys/unix/signals.rs`.
+ fn has_unix_signal_handler(arch: &str) -> bool {
+     if cfg_is("target_vendor", "apple") {
++        // The tvOS and watchOS SDKs prohibit `sigaltstack`, which the signal
++        // handlers need, and the `libc` crate doesn't declare it there.
++        if cfg_is("target_os", "tvos") || cfg_is("target_os", "watchos") {
++            return false;
++        }
+         return matches!(arch, "x86_64" | "aarch64");
+     }
+     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
+-- 
+2.98.0
+

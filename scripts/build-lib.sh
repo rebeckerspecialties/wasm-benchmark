@@ -52,6 +52,9 @@ cd "${ROOT}"
 
 WHICH="${1:-macos}"
 
+# Fixes to the wasmtime fork that its pinned commit does not have yet.
+"${ROOT}/scripts/apply_patch_series.sh" "${ROOT}/wasmtime" "${ROOT}/patches/wasmtime" || exit 1
+
 # Common codegen flags; LTO is Rust-side fat LTO (CARGO_PROFILE_RELEASE_LTO).
 #
 # Pulley dispatch loop:

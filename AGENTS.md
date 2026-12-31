@@ -902,6 +902,10 @@ retired in a commit that says where it landed.
 
 Current series (2026-12):
 
+  * `wasmtime/0001` (applied by `build-lib.sh`): no native signal handlers
+    on tvOS and watchOS. Their SDKs prohibit `sigaltstack`, and libc
+    0.2.190, the oldest version wasmtime 52 accepts, stopped declaring it
+    there. Retire it when the fork branch has the change.
   * `wasm-micro-runtime/0001-0013` on upstream main `e2666d71`:
     0001-0010 relaxed SIMD (fork PR #3 = upstream #4950), 0011-0012
     opt-in PROT_NONE linear-memory reservation (fork PR #4), generated
