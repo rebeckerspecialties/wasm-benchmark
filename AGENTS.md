@@ -430,11 +430,11 @@ patches/                 out-of-tree patch series per runtime
 wasmtime/                rebeckerspecialties/wasmtime, branch
                          pulley-bench-stack-v52. Only wasmtime/target/ is
                          gitignored.
-wasm-micro-runtime/      upstream main b70d708d; patches applied at build
-wasm3/                   v0.9.0
-WasmEdge/                0.17.2-rc.3; patches applied at build
-zwasm/                   v2.7.0; patches applied at build
-wasmz/                   v0.1.4; patches applied at build
+wasm-micro-runtime/      upstream main e2666d71; patches applied at build
+wasm3/                   v0.9.1-beta.1
+WasmEdge/                0.19.0; patches applied at build
+zwasm/                   v2.12.2; patches applied at build
+wasmz/                   v0.2.1; patches applied at build
 femtovg/                 rebeckerspecialties/femtovg, branch wire-renderer
                          (path dependency of benchmark-core and of the
                          guest — must be initialized even though the
